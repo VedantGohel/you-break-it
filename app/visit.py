@@ -9,6 +9,7 @@ from pathlib import Path
 from bugs.load import Bug, break_shop, load_bugs
 from checks.health import HEALTH_CHECKS
 from checks.runner import SHOP_OPENS, Step, add, coupon, get, log_in, pay, run_checks
+from repair.safety import source_files
 from repair.settings import APP
 from repair.shop_copy import SHOP_SOURCE, ShopCopy
 from repair.shop_process import ShopDown, send_requests
@@ -78,6 +79,11 @@ def show_the_spot(visit: Visit) -> None:
     """Refresh the viewing copy and open the page where the breakage shows."""
     refresh_view(visit)
     browse(visit, WHERE_IT_SHOWS[visit.bug.id])
+
+
+def source_code(visit: Visit) -> dict[str, str]:
+    shop_dir = visit.copy.shop_dir
+    return {file: (shop_dir / file).read_text(encoding="utf-8") for file in source_files(shop_dir)}
 
 
 def failing_checks(visit: Visit) -> list[str]:

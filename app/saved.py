@@ -31,16 +31,17 @@ def load_saved(folder: Path = SAVED_DIR) -> list[SavedRun]:
 def steps_so_far(saved: SavedRun, elapsed: float) -> list[dict]:
     """The steps as they looked this many seconds in, without any wait for approval."""
     visible = []
-    clock = 0.0
+    start = next_node = 0.0
     for step in saved.steps:
-        if clock > elapsed:
+        # An AI or tool step runs inside the node before it, so it starts when that node does.
+        if step["kind"] == "node":
+            start = next_node
+            next_node += step["seconds"]
+        if start > elapsed:
             break
-        # An AI or tool step runs inside the node before it, so only nodes move the clock.
-        end = clock + step["seconds"]
+        end = start + step["seconds"]
         unfinished = {"seconds": None, "output": None, "error": None}
         visible.append(step if end <= elapsed else {**step, **unfinished})
-        if step["kind"] == "node":
-            clock = end
     return visible
 
 

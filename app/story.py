@@ -94,7 +94,7 @@ def test_line(output: dict) -> Line:
 def approval_line(output: dict) -> Line:
     if output.get("stopped_because"):
         return Line("The on-call engineer rejected the fix", mood="problem")
-    return Line("The on-call engineer approved the fix")
+    return Line("The fix was approved")
 
 
 def release_line(output: dict) -> Line:

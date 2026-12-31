@@ -17,11 +17,11 @@ from app.visit import (
     failing_checks,
     presets,
     show_the_spot,
+    source_code,
     start_visit,
 )
 from bugs.load import Bug
 from checks.health import HEALTH_CHECKS
-from repair.safety import source_files
 from repair.settings import APP
 
 SECONDS_BETWEEN_UPDATES = 0.7
@@ -51,10 +51,7 @@ def begin(bug: Bug) -> None:
     desk = repair_desk()
     if state.repairs_used < APP.repairs_per_visitor and desk.can_repair_live():
         break_visit(state.visit, bug)
-        shop_dir = state.visit.copy.shop_dir
-        state.broken_code = {
-            file: (shop_dir / file).read_text(encoding="utf-8") for file in source_files(shop_dir)
-        }
+        state.broken_code = source_code(state.visit)
         state.run_id, state.job = desk.start(state.visit)
         state.repairs_used += 1
         return

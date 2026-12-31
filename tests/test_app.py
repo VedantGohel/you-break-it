@@ -5,11 +5,12 @@ from types import SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from app import break_it
+from app import break_it, inside
 from app import desk as desk_module
 from app import visit as visit_module
 from app.code_change import CodeChange, change_html, changes_from
 from app.desk import RepairDesk
+from app.record import rebuild
 from app.saved import SavedRun, has_ended, load_saved, save, steps_so_far
 from app.shop_window import framed_page
 from app.story import NOW_DOING, tell
@@ -195,8 +196,23 @@ def test_saved_run_plays_back_step_by_step(desk, tmp_path):
     assert not has_ended(saved, 0)
     middle = len(steps_so_far(saved, run["seconds"] / 2))
     assert 1 <= middle < len(steps)
-    assert tell(steps_so_far(saved, 1000)) == tell(steps)
-    assert has_ended(saved, 1000)
+    length = sum(step["seconds"] for step in steps if step["kind"] == "node")
+    assert has_ended(saved, length + 0.01)
+    assert tell(steps_so_far(saved, length + 0.01)) == tell(steps)
+
+
+@pytest.mark.parametrize("bug_id", ["dev-02", "dev-08"])
+def test_replay_is_rebuilt_from_a_recorded_repair(desk, bug_id):
+    _, visit, run, steps = repair(desk, bug_id)
+    saved = rebuild(DEMO_BUGS[bug_id], run, steps)
+    assert saved.final_page["html"] == visit.page["html"]
+    assert saved.broken_page["html"] != start_visit().page["html"]
+
+
+def test_replay_is_refused_when_the_shop_does_not_match_the_outcome(desk):
+    _, _, run, steps = repair(desk, "dev-08")
+    with pytest.raises(SystemExit, match="don't match"):
+        rebuild(DEMO_BUGS["dev-08"], {**run, "outcome": "rolled_back"}, steps)
 
 
 def test_daily_limit_stops_live_repairs(desk, monkeypatch):
@@ -221,6 +237,7 @@ def test_page_opens_with_the_stand_in_label():
 @pytest.mark.parametrize("name", ["inside", "monitoring"])
 def test_page_works_before_and_after_the_first_repair(name, desk, monkeypatch):
     monkeypatch.setattr(desk_module, "repair_desk", lambda: desk)
+    monkeypatch.setattr(inside, "load_saved", list)
     script = f"from app import {name}\n{name}.page()"
     page = AppTest.from_string(script, default_timeout=60).run()
     assert not page.exception
