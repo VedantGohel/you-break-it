@@ -1,27 +1,22 @@
 import json
 from pathlib import Path
 
-import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from bugs.load import Bug, break_shop, load_bugs
-from checks.health import HEALTH_CHECKS
-from checks.runner import run_checks
 from repair.context import LESSONS_FILE, STRATEGIES, Problem
 from repair.log_lines import without_repeats
 from repair.settings import BUDGETS
 from repair.tracing import RunRecorder
 from repair.workflow import build_workflow, new_repair
+from tests.broken_shops import broken_shop, each_bug
 from tests.scripted_model import ScriptedModel, diagnosis, fix, look_at
 
 DEV_BUGS = {bug.id: bug for bug in load_bugs("dev")}
-ALL_BUGS = [*DEV_BUGS.values(), *load_bugs("test")]
 
 
-def broken(folder: Path, bug: Bug) -> Problem:
-    copy = break_shop(folder / "copy", bug)
-    results, log = run_checks(copy.folder, HEALTH_CHECKS, copy.services())
-    copy.add_log_lines(log)
+def broken(bug: Bug) -> Problem:
+    copy, results = broken_shop(bug.id)
     return Problem(copy, [result for result in results if not result.passed], bug.id)
 
 
@@ -29,10 +24,16 @@ def all_text(problem: Problem, strategy: str) -> str:
     return "\n".join(part.text for part in STRATEGIES[strategy](problem))
 
 
-@pytest.mark.parametrize("bug", ALL_BUGS, ids=lambda bug: bug.id)
-def test_no_strategy_shows_the_answer_or_local_folders(bug, tmp_path):
-    problem = broken(tmp_path, bug)
-    hidden = [bug.id, bug.cause, str(tmp_path), str(Path.home()), str(Path(__file__).parents[1])]
+@each_bug
+def test_no_strategy_shows_the_answer_or_local_folders(bug):
+    problem = broken(bug)
+    hidden = [
+        bug.id,
+        bug.cause,
+        str(problem.copy.folder),
+        str(Path.home()),
+        str(Path(__file__).parents[1]),
+    ]
     hidden += [json.dumps(folder)[1:-1] for folder in hidden[2:]]
     if bug.preset:
         hidden.append(bug.preset)
@@ -61,8 +62,8 @@ def test_whole_prompts_do_not_show_the_answer(tmp_path):
         assert bug.cause not in prompt
 
 
-def test_focused_shows_the_crashing_file_and_less_text(tmp_path):
-    problem = broken(tmp_path, DEV_BUGS["dev-02"])
+def test_focused_shows_the_crashing_file_and_less_text():
+    problem = broken(DEV_BUGS["dev-02"])
     focused = {part.title: part for part in STRATEGIES["focused"](problem)}
     assert "--- orders.py" in focused["Files named in the trace"].text
     assert "KeyError" in focused["Error trace"].text
@@ -70,24 +71,24 @@ def test_focused_shows_the_crashing_file_and_less_text(tmp_path):
     assert sum(p.tokens for p in focused.values()) < sum(p.tokens for p in everything) / 2
 
 
-def test_everything_includes_every_source_file_uncut(tmp_path):
-    text = all_text(broken(tmp_path, DEV_BUGS["dev-01"]), "everything")
+def test_everything_includes_every_source_file_uncut():
+    text = all_text(broken(DEV_BUGS["dev-01"]), "everything")
     assert "--- app.py" in text
     assert "--- templates/totals.html" in text
     assert "[cut to fit the budget]" not in text
 
 
-def test_sections_stay_inside_their_budgets(tmp_path):
-    problem = broken(tmp_path, DEV_BUGS["dev-06"])
+def test_sections_stay_inside_their_budgets():
+    problem = broken(DEV_BUGS["dev-06"])
     for strategy, budget in (("everything", "everything"), ("focused_memory", "focused")):
         sections = STRATEGIES[strategy](problem)
         assert len(sections) == len(BUDGETS[budget])
         assert sum(part.tokens for part in sections) <= sum(BUDGETS[budget].values())
 
 
-def test_memory_adds_up_to_three_lessons_from_other_bugs(tmp_path):
+def test_memory_adds_up_to_three_lessons_from_other_bugs():
     bug = DEV_BUGS["dev-07"]
-    lessons = STRATEGIES["focused_memory"](broken(tmp_path, bug))[-1].text
+    lessons = STRATEGIES["focused_memory"](broken(bug))[-1].text
     assert 1 <= len(lessons.splitlines()) <= 3
     assert bug.cause not in lessons
 

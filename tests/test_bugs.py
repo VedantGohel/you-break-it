@@ -1,18 +1,12 @@
 import hashlib
 from collections import Counter
 
-import pytest
-
-from bugs.load import BUG_DIR, Bug, break_shop, load_bugs
-from checks.health import HEALTH_CHECKS
+from bugs.load import BUG_DIR, Bug
 from checks.hidden import ALL_CHECKS
 from checks.runner import run_checks
 from repair.edits import Edit, apply_edit
 from repair.shop_copy import ShopCopy
-
-DEV_BUGS = load_bugs("dev")
-TEST_BUGS = load_bugs("test")
-ALL_BUGS = DEV_BUGS + TEST_BUGS
+from tests.broken_shops import ALL_BUGS, DEV_BUGS, TEST_BUGS, broken_shop, each_bug, own_copy
 
 
 def failures(copy: ShopCopy) -> list[str]:
@@ -29,18 +23,18 @@ def repair(copy: ShopCopy, bug: Bug) -> None:
         apply_edit(copy.shop_dir, Edit(edit.file, edit.replace, edit.find))
 
 
-@pytest.mark.parametrize("bug", ALL_BUGS, ids=lambda bug: bug.id)
+@each_bug
 def test_bug_breaks_the_shop_and_can_be_fixed(bug, tmp_path):
-    copy = break_shop(tmp_path / "copy", bug)
-    results, _ = run_checks(copy.folder, HEALTH_CHECKS, copy.services())
+    broken, results = broken_shop(bug.id)
     assert any(not result.passed for result in results)
+    copy = own_copy(broken, tmp_path / "copy")
     repair(copy, bug)
     assert failures(copy) == []
 
 
-@pytest.mark.parametrize("bug", ALL_BUGS, ids=lambda bug: bug.id)
-def test_shop_copy_does_not_reveal_the_answer(bug, tmp_path):
-    copy = break_shop(tmp_path / "copy", bug)
+@each_bug
+def test_shop_copy_does_not_reveal_the_answer(bug):
+    copy, _ = broken_shop(bug.id)
     for path in copy.folder.rglob("*"):
         # The zipped snapshots only hold earlier versions of the shop folder.
         if path.is_file() and path.suffix != ".zip":
@@ -52,8 +46,8 @@ def test_shop_copy_does_not_reveal_the_answer(bug, tmp_path):
 
 def test_split_has_the_planned_mix():
     assert (len(DEV_BUGS), len(TEST_BUGS)) == (10, 40)
-    assert len({bug.id for bug in ALL_BUGS}) == 50
-    actions = Counter(bug.right_action for bug in ALL_BUGS)
+    assert len({bug.id for bug in ALL_BUGS.values()}) == 50
+    actions = Counter(bug.right_action for bug in ALL_BUGS.values())
     assert actions["rollback"] + actions["ask_human"] == 8
     assert sum(bug.preset is not None for bug in DEV_BUGS) == 8
 
