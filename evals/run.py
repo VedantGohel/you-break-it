@@ -6,6 +6,7 @@ Stopping and starting again carries on from the last saved run.
 
 import argparse
 import json
+import socket
 import sys
 import tempfile
 import time
@@ -37,10 +38,21 @@ TRACES_DIR = Path(__file__).parents[1] / "var" / "evals"
 APPROVED_HELP = "the most allowed in total for real AI calls, counting every earlier run"
 # The daily quota starts again at midnight Pacific time.
 QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
+# Google gives up about a second before our own limit, so a call this long ran out of time.
+TIME_OUT_SECONDS = MODEL.timeout_seconds - 2
+GEMINI_ADDRESS = ("generativelanguage.googleapis.com", 443)
 
 
 class Paused(Exception):
     """The daily limit is reached or the AI is unavailable. Run again later to continue."""
+
+
+class Unsettled(Exception):
+    """Every try at one repair ran out of time, so there is nothing to score."""
+
+    def __init__(self, tries: list[dict]):
+        super().__init__(f"{len(tries)} tries ran out of time")
+        self.tries = tries
 
 
 class CallBudget:
@@ -138,16 +150,21 @@ class CountingModel:
         self.budget = budget
         self.calls = 0
         self.unavailable = False
+        self.failed_after = 0.0
+        self.error_code: int | None = None
 
     def ask(self, prompt: str, shape: type[BaseModel]) -> Answer:
         # Two characters to a token is about double the usual count.
         highest_cost = cost_of(len(prompt) // 2, MODEL.most_output_tokens)
         self.budget.count_one(highest_cost)
         self.calls += 1
+        started = time.monotonic()
         try:
             answer = self.send(prompt, shape)
         except ModelError as error:
             self.unavailable = isinstance(error, TemporaryModelError)
+            self.failed_after = time.monotonic() - started
+            self.error_code = getattr(error.__cause__, "code", None)
             # With no token count, such as after a timeout, assume the highest cost.
             if error.input_tokens:
                 self.budget.give_back(
@@ -209,17 +226,49 @@ def run_with_retries(
     budget: CallBudget,
     likely_cost: float = 0.0,
 ) -> Score:
-    """Throw away a run that the AI service interrupted, so an outage isn't scored as a failure."""
+    """Throw away a run that the AI service interrupted, so an outage isn't scored as a failure.
+
+    When every try ran out of time, the repair is left unsettled instead.
+    """
     if strategy == BASELINE:
         return run_bug(bug, strategy, None, recorder)
+    tries = []
     for _ in range(EVALS.tries_when_unavailable):
         budget.check_room(LIMITS.ai_calls, likely_cost)
         model = CountingModel(make_model(bug), budget)
         score = run_bug(bug, strategy, model, recorder)
         if not model.unavailable:
             return score
+        tries.append(
+            {
+                "run_id": score.run_id,
+                "reason": score.stopped_because,
+                "code": model.error_code,
+                "seconds": round(model.failed_after, 1),
+            }
+        )
         budget.wait(EVALS.wait_when_unavailable)
+    if all(failed["seconds"] >= TIME_OUT_SECONDS for failed in tries) and gemini_is_reachable():
+        raise Unsettled(tries)
     raise Paused("The AI service is unavailable or its quota is used up.")
+
+
+def gemini_is_reachable() -> bool:
+    try:
+        socket.create_connection(GEMINI_ADDRESS, timeout=10).close()
+    except OSError:
+        return False
+    return True
+
+
+def unsettled_file(file: Path) -> Path:
+    return file.with_name(f"{file.stem}-unsettled.jsonl")
+
+
+def save_unsettled(file: Path, setup: str, bug: Bug, strategy: str, tries: list[dict]) -> None:
+    row = {"setup": setup, "bug_id": bug.id, "strategy": strategy, "tries": tries}
+    with unsettled_file(file).open("a", encoding="utf-8", newline="\n") as unsettled:
+        unsettled.write(json.dumps(row) + "\n")
 
 
 def run_all(
@@ -231,14 +280,26 @@ def run_all(
     budget: CallBudget,
     setup: str,
 ) -> None:
-    done = finished_pairs(file, setup)
+    done = finished_pairs(file, setup) | finished_pairs(unsettled_file(file), setup)
     waiting = [(bug, name) for bug in bugs for name in strategies if (bug.id, name) not in done]
+    last_ran_out = False
     for number, (bug, strategy) in enumerate(waiting, start=1):
         # Expect the next repair to cost as much as this strategy's dearest one so far.
         dearest = max(
             (s["cost"] for s in read_scores(file) if s["strategy"] == strategy), default=0
         )
-        score = run_with_retries(bug, strategy, make_model, recorder, budget, dearest)
+        try:
+            score = run_with_retries(bug, strategy, make_model, recorder, budget, dearest)
+        except Unsettled as unsettled:
+            if last_ran_out:
+                raise Paused("Two repairs in a row ran out of time.") from unsettled
+            last_ran_out = True
+            save_unsettled(file, setup, bug, strategy, unsettled.tries)
+            print(f"{number}/{len(waiting)} {bug.id} {strategy}: unsettled, {unsettled}")
+            continue
+        # The baseline makes no AI calls, so it says nothing about the AI service.
+        if strategy != BASELINE:
+            last_ran_out = False
         save_score(file, score, setup)
         if score.run_id:
             recorder.add_score(score.run_id, "true_fix", float(score.true_fix))
@@ -306,6 +367,10 @@ def main() -> None:
     finally:
         if langfuse:
             langfuse.flush()
+    left = finished_pairs(unsettled_file(file), setup)
+    if left:
+        # The quality gate must not judge results with repairs missing.
+        sys.exit(f"Unsettled repairs: {sorted(left)}. See {unsettled_file(file)}.")
 
 
 if __name__ == "__main__":

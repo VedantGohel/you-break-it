@@ -9,7 +9,7 @@ import pytest
 from app import results
 from app.stand_in import StandInModel
 from bugs.load import load_bugs
-from evals import setup
+from evals import run, setup
 from evals.gate import drops, fix_rates
 from evals.judge import Clarity, compare_scores, score_reports
 from evals.metrics import difference, interval, summarise
@@ -288,6 +288,51 @@ def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path, outage):
         "setup",
     )
     assert [row["outcome"] for row in read_scores(file)] == ["fixed"]
+
+
+def run_with_time_outs(recorder, tmp_path, monkeypatch, bugs: list[str], reachable=True):
+    """dev-01 and dev-02 always run out of time. The stand-in repairs any other bug."""
+    monkeypatch.setattr(run, "TIME_OUT_SECONDS", 0)
+    monkeypatch.setattr(run, "gemini_is_reachable", lambda: reachable)
+    slow = TemporaryModelError("The AI call failed: timeout")
+    file = tmp_path / "scores.jsonl"
+    run_all(
+        [BUGS[name] for name in bugs],
+        ["focused", BASELINE],
+        lambda bug: ScriptedModel(slow) if bug.id in ("dev-01", "dev-02") else StandInModel(bug),
+        recorder,
+        file,
+        budget(tmp_path),
+        "setup",
+    )
+    return file
+
+
+def test_repair_that_always_runs_out_of_time_is_listed_and_not_scored(
+    recorder, tmp_path, monkeypatch
+):
+    bugs = ["dev-01", "dev-03"]
+    file = run_with_time_outs(recorder, tmp_path, monkeypatch, bugs)
+    focused = [row["bug_id"] for row in read_scores(file) if row["strategy"] == "focused"]
+    assert focused == ["dev-03"]
+    (unsettled,) = read_scores(run.unsettled_file(file))
+    assert (unsettled["bug_id"], unsettled["strategy"]) == ("dev-01", "focused")
+    assert len({failed["run_id"] for failed in unsettled["tries"]}) == EVALS.tries_when_unavailable
+
+    run_with_time_outs(recorder, tmp_path, monkeypatch, bugs)
+    assert len(read_scores(run.unsettled_file(file))) == 1
+
+
+def test_two_time_outs_in_a_row_pause_the_run(recorder, tmp_path, monkeypatch):
+    with pytest.raises(Paused, match="in a row"):
+        run_with_time_outs(recorder, tmp_path, monkeypatch, ["dev-01", "dev-02"])
+    assert len(read_scores(run.unsettled_file(tmp_path / "scores.jsonl"))) == 1
+
+
+def test_time_outs_without_a_connection_pause_the_run(recorder, tmp_path, monkeypatch):
+    with pytest.raises(Paused, match="unavailable"):
+        run_with_time_outs(recorder, tmp_path, monkeypatch, ["dev-01"], reachable=False)
+    assert not run.unsettled_file(tmp_path / "scores.jsonl").exists()
 
 
 def test_rates_use_only_the_bugs_they_apply_to():
