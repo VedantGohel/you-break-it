@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Check out | Lantern Lane{% endblock %}
+{% block content %}
+<h1>Check out</h1>
+{% if lines %}
+<ul class="lines">
+  {% for line in lines %}
+  <li><span class="grow">{{ line.quantity }} x {{ line.name }}</span><strong>{{ line.total | money }}</strong></li>
+  {% endfor %}
+</ul>
+{% include "totals.html" %}
+<form method="post" action="/checkout" class="stack" data-check="checkout-form">
+  <label>Delivery address <input name="address" value="12 Lantern Lane, Pune"></label>
+  <button>Pay {{ totals.total | money }}</button>
+</form>
+<p class="quiet">Payment is simulated. No card is needed.</p>
+{% else %}
+<p data-check="empty">Your cart is empty.</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{
+  "currency": "₹",
+  "tax_percent": 5,
+  "shipping_fee": 4900,
+  "free_shipping_over": 99900,
+  "max_quantity": 5,
+  "session_minutes": 30,
+  "delivery_days": 3,
+  "payment_api": "v2",
+  "payment_limit": 5000000
+}

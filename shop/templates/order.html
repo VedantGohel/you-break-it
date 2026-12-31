@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Order {{ order.id }} | Lantern Lane{% endblock %}
+{% block content %}
+<h1>{% if order.status == "cancelled" %}Order cancelled{% else %}Thank you, {{ user.name }}{% endif %}</h1>
+<p>Order <strong data-check="order-id">{{ order.id }}</strong> is <span data-check="status">{{ order.status }}</span>.</p>
+<ul class="lines">
+  {% for line in order.lines %}
+  <li><span class="grow">{{ line.quantity }} x {{ line.name }}</span><strong>{{ line.total | money }}</strong></li>
+  {% endfor %}
+</ul>
+{% with totals = order %}{% include "totals.html" %}{% endwith %}
+{% if order.status != "cancelled" %}
+<p>Arriving <strong data-check="delivery">{{ order.delivery | day }}</strong> at <span data-check="address">{{ order.address }}</span>.</p>
+<form method="post" action="/order/{{ order.id }}/cancel"><button class="link">Cancel this order</button></form>
+{% endif %}
+{% endblock %}

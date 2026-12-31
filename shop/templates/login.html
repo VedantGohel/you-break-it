@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Log in | Lantern Lane{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<form method="post" action="/login" class="stack" data-check="login-form">
+  <label>Email <input name="email" type="email" value="demo@lantern.example"></label>
+  <label>Password <input name="password" type="password" value="lantern-demo"></label>
+  <button>Log in</button>
+</form>
+<p class="quiet">Demo account: demo@lantern.example with password lantern-demo.</p>
+{% endblock %}

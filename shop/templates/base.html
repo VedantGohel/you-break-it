@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Lantern Lane{% endblock %}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Lantern Lane</a>
+  <nav>
+    <a href="/cart">Cart <span class="count" data-check="cart-count">{{ cart_count }}</span></a>
+    {% if user %}
+    <span data-check="user">{{ user.name }}</span>
+    <form method="post" action="/logout"><button class="link">Log out</button></form>
+    {% else %}
+    <a href="/login">Log in</a>
+    {% endif %}
+  </nav>
+</header>
+<main>
+{% if error %}<p class="notice" role="alert" data-check="error">{{ error }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer>Lantern Lane is a fictional shop. Nothing here is for sale.</footer>
+</body>
+</html>

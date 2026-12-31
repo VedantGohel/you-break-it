@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Things for a slower home</h1>
+<form class="search" method="get" action="/">
+  <input name="q" value="{{ text }}" placeholder="Search the shop" aria-label="Search the shop">
+  <select name="category" aria-label="Category">
+    <option value="">All rooms</option>
+    {% for name in categories %}
+    <option value="{{ name }}"{% if name == category %} selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <button>Search</button>
+</form>
+{% if not products %}<p data-check="no-results">Nothing matches that search.</p>{% endif %}
+<ul class="grid">
+  {% for product in products %}
+  <li data-check="product">
+    <a href="/product/{{ product.sku }}">
+      <span class="art">{{ art(product.sku) }}</span>
+      <span data-check="name-{{ product.sku }}">{{ product.name }}</span>
+      <strong data-check="price-{{ product.sku }}">{{ product.price | money }}</strong>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

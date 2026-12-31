@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }} | Lantern Lane{% endblock %}
+{% block content %}
+<article class="product">
+  <span class="art">{{ art(product.sku) }}</span>
+  <div>
+    <p class="quiet">{{ product.category }}</p>
+    <h1 data-check="name">{{ product.name }}</h1>
+    <p class="price" data-check="price">{{ product.price | money }}</p>
+    <p>{{ product.description }}</p>
+    <p class="quiet" data-check="care">{{ care }}</p>
+    {% if stock > 0 %}
+    <p data-check="stock">{{ stock }} in stock</p>
+    <form method="post" action="/cart/add" class="buy">
+      <input type="hidden" name="sku" value="{{ product.sku }}">
+      <input name="quantity" type="number" min="1" max="{{ config.max_quantity }}" value="1" aria-label="Quantity">
+      <button>Add to cart</button>
+    </form>
+    {% else %}
+    <p data-check="stock">Sold out</p>
+    {% endif %}
+  </div>
+</article>
+{% endblock %}

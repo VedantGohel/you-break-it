@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Your cart | Lantern Lane{% endblock %}
+{% block content %}
+<h1>Your cart</h1>
+{% if lines %}
+<ul class="lines">
+  {% for line in lines %}
+  <li>
+    <span class="art small">{{ art(line.sku) }}</span>
+    <span class="grow">{{ line.name }}<br><span class="quiet">{{ line.price | money }} each</span></span>
+    <form method="post" action="/cart/update">
+      <input type="hidden" name="sku" value="{{ line.sku }}">
+      <input name="quantity" type="number" min="0" max="{{ config.max_quantity }}" value="{{ line.quantity }}" aria-label="Quantity of {{ line.name }}">
+      <button class="link">Update</button>
+    </form>
+    <strong data-check="line-{{ line.sku }}">{{ line.total | money }}</strong>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="/cart/coupon" class="coupon">
+  <input name="code" value="{{ coupon or '' }}" placeholder="Coupon code" aria-label="Coupon code">
+  <button>Apply</button>
+</form>
+{% include "totals.html" %}
+<a class="button" href="/checkout">Check out</a>
+{% else %}
+<p data-check="empty">Your cart is empty.</p>
+<a class="button" href="/">Browse the shop</a>
+{% endif %}
+{% endblock %}
