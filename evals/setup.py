@@ -12,6 +12,15 @@ ROOT = Path(__file__).parents[1]
 # so that changing an app limit doesn't throw away results.
 NOT_PART_OF_IT = {"tracing.py", "alerts.py", "settings.py"}
 
+# During the full test, the time limit for one AI call (timeout_seconds) was raised from 40 to 90
+# seconds, because some answers needed longer. docs/design.md explains it. Nothing else differs
+# between these two setups, and no other mix is allowed.
+RAISED_TIME_LIMIT = {"cf000a838ce9", "921dd393c704"}
+
+
+def same_test(one: str, other: str) -> bool:
+    return one == other or {one, other} == RAISED_TIME_LIMIT
+
 
 def files_that_matter(split: str) -> list[Path]:
     found = [

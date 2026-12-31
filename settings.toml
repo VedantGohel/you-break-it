@@ -1,6 +1,6 @@
 [model]
 name = "gemini-3.8-flash"
-timeout_seconds = 40
+timeout_seconds = 90
 # Includes thinking. It also caps what one answer can cost.
 most_output_tokens = 16000
 # US dollars per million tokens, from 1 January 2027.

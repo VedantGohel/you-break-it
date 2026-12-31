@@ -5,6 +5,7 @@ from contextlib import nullcontext
 
 import httpx2
 import pytest
+from google.genai.errors import APIError
 
 from app import results
 from app.stand_in import StandInModel
@@ -24,6 +25,7 @@ from evals.run import (
     run_bug,
 )
 from evals.scoring import BASELINE
+from evals.time_limit import under_first_limit
 from repair.model import Answer, ModelError, TemporaryModelError
 from repair.settings import EVALS, LIMITS, MODEL
 from repair.tracing import RunRecorder, cost_of
@@ -290,49 +292,63 @@ def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path, outage):
     assert [row["outcome"] for row in read_scores(file)] == ["fixed"]
 
 
-def run_with_time_outs(recorder, tmp_path, monkeypatch, bugs: list[str], reachable=True):
-    """dev-01 and dev-02 always run out of time. The stand-in repairs any other bug."""
+@pytest.mark.parametrize(
+    ("error", "code", "reachable", "outcomes"),
+    [
+        (APIError(504, {}), 504, False, ["restored"]),
+        (None, None, True, ["restored"]),
+        (None, None, False, ["fixed"]),
+    ],
+)
+def test_time_out_counts_as_a_failure_but_a_lost_connection_does_not(
+    recorder, tmp_path, monkeypatch, error, code, reachable, outcomes
+):
     monkeypatch.setattr(run, "TIME_OUT_SECONDS", 0)
     monkeypatch.setattr(run, "gemini_is_reachable", lambda: reachable)
     slow = TemporaryModelError("The AI call failed: timeout")
+    slow.__cause__ = error
+    models = [ScriptedModel(slow), StandInModel(BUGS["dev-01"])]
     file = tmp_path / "scores.jsonl"
     run_all(
-        [BUGS[name] for name in bugs],
-        ["focused", BASELINE],
-        lambda bug: ScriptedModel(slow) if bug.id in ("dev-01", "dev-02") else StandInModel(bug),
+        [BUGS["dev-01"]],
+        ["focused"],
+        lambda bug: models.pop(0),
         recorder,
         file,
         budget(tmp_path),
         "setup",
     )
-    return file
+    assert [row["outcome"] for row in read_scores(file)] == outcomes
+    (failed,) = read_scores(run.failed_calls_file(file))
+    assert (failed["code"], failed["repeated"]) == (code, outcomes == ["fixed"])
 
 
-def test_repair_that_always_runs_out_of_time_is_listed_and_not_scored(
-    recorder, tmp_path, monkeypatch
-):
-    bugs = ["dev-01", "dev-03"]
-    file = run_with_time_outs(recorder, tmp_path, monkeypatch, bugs)
-    focused = [row["bug_id"] for row in read_scores(file) if row["strategy"] == "focused"]
-    assert focused == ["dev-03"]
-    (unsettled,) = read_scores(run.unsettled_file(file))
-    assert (unsettled["bug_id"], unsettled["strategy"]) == ("dev-01", "focused")
-    assert len({failed["run_id"] for failed in unsettled["tries"]}) == EVALS.tries_when_unavailable
-
-    run_with_time_outs(recorder, tmp_path, monkeypatch, bugs)
-    assert len(read_scores(run.unsettled_file(file))) == 1
+def test_quick_server_error_is_an_outage(monkeypatch):
+    monkeypatch.setattr(run, "gemini_is_reachable", lambda: True)
+    assert not run.ran_out_of_time(5.0, 503)
+    assert run.ran_out_of_time(89.1, 504)
 
 
-def test_two_time_outs_in_a_row_pause_the_run(recorder, tmp_path, monkeypatch):
-    with pytest.raises(Paused, match="in a row"):
-        run_with_time_outs(recorder, tmp_path, monkeypatch, ["dev-01", "dev-02"])
-    assert len(read_scores(run.unsettled_file(tmp_path / "scores.jsonl"))) == 1
+def test_only_the_two_setups_of_the_full_test_may_be_mixed(tmp_path):
+    first, second = sorted(setup.RAISED_TIME_LIMIT)
+    file = tmp_path / "scores.jsonl"
+    rows = [score(setup=first, bug_id="a"), score(setup=second, bug_id="b")]
+    file.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+    assert len(run.latest_scores(file)) == 2
+    run.refuse_second_test_run(file, first)
+    with pytest.raises(SystemExit):
+        run.refuse_second_test_run(file, "another")
 
 
-def test_time_outs_without_a_connection_pause_the_run(recorder, tmp_path, monkeypatch):
-    with pytest.raises(Paused, match="unavailable"):
-        run_with_time_outs(recorder, tmp_path, monkeypatch, ["dev-01"], reachable=False)
-    assert not run.unsettled_file(tmp_path / "scores.jsonl").exists()
+def test_second_count_fails_every_repair_that_needed_over_40_seconds():
+    scores = [
+        score(bug_id="quick", call_seconds=[5.0, 38.0]),
+        score(bug_id="slow", call_seconds=[5.0, 61.2]),
+        score(bug_id="timed_out_before"),
+    ]
+    failed = [{"bug_id": "timed_out_before", "strategy": "focused", "seconds": 38.9}]
+    counted = under_first_limit(scores, failed)
+    assert [row["true_fix"] for row in counted] == [True, False, False]
 
 
 def test_rates_use_only_the_bugs_they_apply_to():

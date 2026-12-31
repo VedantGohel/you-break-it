@@ -55,6 +55,20 @@ This section was written before any run on the test set.
 - **If all three strategies fix nearly everything,** the finding is about cost, not repair quality, and the README will say so.
 - **Outages:** a run interrupted because Gemini was unavailable is thrown away and repeated. A run that fails for any other reason counts as it is.
 
+### A change made during the test
+
+On 31 December 2026 the test was paused after 51 of its 120 AI repairs. Some answers needed more than the 40 seconds allowed for one AI call. Google received that limit too and stopped at about 39 seconds. This happened five times: once in test-14 with everything, three times in test-18 with everything and once in test-18 with focused. The runner wrongly treated these as outages and repeated them, although the plan above counts them as failures.
+
+The limit for one AI call was then raised from 40 to 90 seconds. This was decided after part of the results was known, so:
+
+- **Nothing else changed.** The prompts, context, budgets and the 90-second limit for a whole repair are the same. The two setups are `cf000a838ce9` with 40 seconds and `921dd393c704` with 90. The code refuses any other mix.
+- **The other 50 finished repairs were kept.** None of their AI calls had failed, and the longest took 38 seconds.
+- **test-14 with everything was run once more** and that result counts, because its first try had been thrown away. Its old score is in `gemini-test-replaced.jsonl`.
+- **A call that runs past 90 seconds counts as a failure** and is not repeated. Lost connections and quick errors from Google are still repeated. Every failed call is in `gemini-test-failed-calls.jsonl`.
+- **Both counts are reported.** The second one treats every repair that needed more than 40 seconds for one call as not fixed: `python -m evals.time_limit`.
+
+The 90 seconds for a whole repair are only checked between steps, so one repair can now take up to about 3 minutes.
+
 Limits of the method: one run per bug can't show how much the same strategy varies between runs. The bugs were written for this project, so they are tidier than real ones. The approval step is always answered yes, so the scores measure the agent alone.
 
 One measure is known to be slightly unfair. The agent is told to answer "none" when the cause is outside the shop, and a wrong value in `config.json` can be read that way. In one of the 30 development runs it described such a fault correctly, undid the release, and still answered "none", which counts as a wrong cause. This can affect the 3 test bugs caused by settings. It was found before the test run and left as it is, so the development and test results come from the same agent.

@@ -1,0 +1,6 @@
+{"setup": "cf000a838ce9", "bug_id": "test-03", "strategy": "focused", "run_id": "a337c20e09ee4e0d94c6a28d5fdec797", "repeated": true, "reason": "The connection was lost: ConnectError", "code": null, "seconds": null}
+{"setup": "cf000a838ce9", "bug_id": "test-14", "strategy": "everything", "run_id": "e79e52558ecf4977ae006bc558dbf011", "repeated": true, "reason": "The AI call failed: GoogleAPIError", "code": null, "seconds": 39.1}
+{"setup": "cf000a838ce9", "bug_id": "test-18", "strategy": "everything", "run_id": "60b5f825a6b148eba9cab219e6a56015", "repeated": true, "reason": "The AI call failed: GoogleAPIError", "code": null, "seconds": 39.1}
+{"setup": "cf000a838ce9", "bug_id": "test-18", "strategy": "everything", "run_id": "e04869224f8f41c8a97f6b9f552d521f", "repeated": true, "reason": "The AI call failed: GoogleAPIError", "code": null, "seconds": 39.1}
+{"setup": "cf000a838ce9", "bug_id": "test-18", "strategy": "everything", "run_id": "feacb06ef709431d882c6b92d04c2286", "repeated": true, "reason": "The AI call failed: GoogleAPIError", "code": null, "seconds": 39.1}
+{"setup": "cf000a838ce9", "bug_id": "test-18", "strategy": "focused", "run_id": "683ce029ebab48b0ae3d368fed707fb8", "repeated": true, "reason": "The AI call failed: GoogleAPIError", "code": null, "seconds": 38.9}

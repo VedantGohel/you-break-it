@@ -41,6 +41,8 @@ class Score:
     run_id: str | None
     cause: str | None
     report: dict | None
+    # How long each AI call took. Runs saved before this was added have none.
+    call_seconds: list[float] | None = None
 
 
 def passes(copy: ShopCopy) -> tuple[bool, bool]:
