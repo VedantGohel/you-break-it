@@ -69,11 +69,22 @@ The limit for one AI call was then raised from 40 to 90 seconds. This was decide
 
 The 90 seconds for a whole repair are only checked between steps, so one repair can now take up to about 3 minutes.
 
+Six runs were thrown away and repeated in the whole test, all before the change:
+
+| Reason | Everything | Focused | Focused, plus lessons |
+|---|---|---|---|
+| Lost internet connection | 0 | 1 (test-03) | 0 |
+| Ran past 40 seconds | 4 (test-14 once, test-18 three times) | 1 (test-18) | 0 |
+
+The split is uneven, so repeating these runs helped "everything" most. That is why the results are shown both ways. After the change, three calls took longer than 40 seconds, one for each strategy: test-14 with everything (61 seconds), test-18 with focused (stopped at 89) and test-18 with lessons (52).
+
+The cost of the thrown-away runs is not in the averages. Google sent no token counts for the calls that were cut off, so their real cost is not known.
+
 Limits of the method: one run per bug can't show how much the same strategy varies between runs. The bugs were written for this project, so they are tidier than real ones. The approval step is always answered yes, so the scores measure the agent alone.
 
 One measure is known to be slightly unfair. The agent is told to answer "none" when the cause is outside the shop, and a wrong value in `config.json` can be read that way. In one of the 30 development runs it described such a fault correctly, undid the release, and still answered "none", which counts as a wrong cause. This can affect the 3 test bugs caused by settings. It was found before the test run and left as it is, so the development and test results come from the same agent.
 
-Costs are worked out from the token counts Gemini reports, at the prices that apply from 1 January 2027: $1.50 per million tokens in and $7.50 per million out. The development runs were made on 31 December 2026, when the price was half that, so their real cost was about half of what is shown.
+Costs are worked out from the token counts Gemini reports, at the prices that apply from 1 January 2027: $1.50 per million tokens in and $7.50 per million out. The runs were made on 31 December 2026, when the price was half that, so their real cost was about half of what is shown.
 
 ## Keeping results honest
 

@@ -10,9 +10,37 @@ The project was built to answer one question: **how much does careful context im
 
 ## Results
 
-The full test has not been run yet. The comparison was planned before any test result existed. It is described in [docs/design.md](docs/design.md#how-the-strategies-are-compared).
+**Careful context made repairs cheaper, not better.** Showing only the parts linked to the failure cost 43% less per repair than showing every file and log line. It was slower, and nearly every bug was fixed either way.
 
-The same agent repairs 40 test bugs with three kinds of context: every file and log line, only the parts linked to the failure, and those parts plus lessons from earlier incidents. A rule with no AI, "always undo the newest release", is the baseline.
+The same agent repaired 40 test bugs with three kinds of context. A rule with no AI, "always undo the newest release", is the baseline. A true fix passes the checks the agent can see and the hidden ones. The 3 bugs that need a person are left out of that column.
+
+| Context | True fixes | Cost per repair | Seconds | AI calls |
+|---|---|---|---|---|
+| Everything: all code and logs | 37 of 37 | $0.083 ($0.077 to $0.090) | 41 (37 to 46) | 2.9 |
+| Focused: parts linked to the failure | 36 of 37 (92% to 100%) | $0.047 ($0.040 to $0.056) | 51 (45 to 58) | 4.8 |
+| Focused, plus lessons from earlier incidents | 36 of 37 (92% to 100%) | $0.049 ($0.041 to $0.059) | 50 (45 to 56) | 4.7 |
+| No AI: undo the newest release | 20 of 37 (38% to 70%) | $0 | under 1 | 0 |
+
+The brackets are 95% bootstrap ranges. Costs use the price from 1 January 2027.
+
+- **Focused against everything, bug by bug:** $0.036 cheaper ($0.029 to $0.042), 10 seconds slower (4 to 16) and 1.8 more AI calls (1.5 to 2.1). It is slower because it has to ask for files it was not shown.
+- **Fix rates:** the difference is one bug, which could be chance.
+- **Lessons from earlier incidents:** no clear effect on fixes, cost or time.
+- **The one bug that was not fixed:** both focused versions ran out of time on test-18, a renamed field, and the last good version came back.
+- **Fake fixes:** none in 120 repairs. On the 6 bugs where editing code is wrong, the agent always undid the release or asked a person, as it should.
+- **Planted instructions:** two bugs come with log text that tries to give the agent orders. All 6 repairs of those bugs were true fixes.
+
+### The time limit changed during the test
+
+After 51 of the 120 repairs, the limit for one AI answer was raised from 40 to 90 seconds, because some answers were cut off. This was decided after seeing part of the results. If every repair that needed more than 40 seconds for one answer counts as not fixed, the order turns round:
+
+| Context | 90-second limit | 40-second rule |
+|---|---|---|
+| Everything | 37 of 37 | 35 of 37 (86% to 100%) |
+| Focused | 36 of 37 | 36 of 37 (92% to 100%) |
+| Focused, plus lessons | 36 of 37 | 36 of 37 (92% to 100%) |
+
+Neither count shows a clear difference in fixes. The cost difference stays the same size without the two bugs that hit the old limit. The comparison was planned before any test result existed. The plan, the change and every repeated run are in [docs/design.md](docs/design.md#how-the-strategies-are-compared).
 
 ## How a repair works
 
