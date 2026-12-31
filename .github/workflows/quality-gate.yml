@@ -1,0 +1,30 @@
+name: Quality gate
+
+# Started by hand, because it makes real AI calls.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  development-bugs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - name: Forget the saved development results, so every bug runs again
+        run: rm -f evals/results/gemini-dev.jsonl
+      - name: Run the development bugs with Gemini
+        run: uv run python -m evals.run --split dev --model gemini --approved-calls 240
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      - name: Compare with the saved baseline
+        run: uv run python -m evals.gate
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: development-results
+          path: evals/results/gemini-dev.jsonl

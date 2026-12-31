@@ -1,0 +1,15 @@
+# Only what the app needs goes into the image.
+*
+!app
+!bugs
+!checks
+!evals
+!repair
+!shop
+!.streamlit/config.toml
+!.python-version
+!pyproject.toml
+!settings.toml
+!streamlit_app.py
+!uv.lock
+**/__pycache__

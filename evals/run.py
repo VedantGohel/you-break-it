@@ -6,6 +6,7 @@ Stopping and starting again carries on from the last saved run.
 
 import argparse
 import json
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -183,9 +184,11 @@ def main() -> None:
             budget,
         )
     except Paused as reason:
-        print(f"Paused: {reason} Finished runs are saved in {file}.")
-    if recorder.langfuse:
-        recorder.langfuse.flush()
+        # A failing exit code, so the quality gate never judges half a set of results.
+        sys.exit(f"Paused: {reason} Finished runs are saved in {file}.")
+    finally:
+        if recorder.langfuse:
+            recorder.langfuse.flush()
 
 
 if __name__ == "__main__":
