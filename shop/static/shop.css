@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
 a { color: inherit; }
-h1, .brand { font-family: "Gill Sans", "Gill Sans MT", Candara, "Trebuchet MS", sans-serif; font-weight: 600; }
+h1, .brand { font-family: "Gill Sans", "Gill Sans MT", Candara, "Trebuchet MS", sans-serif; font-weight: 600; font-kerning: none; }
 h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 1rem; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem 1.2rem; border-bottom: 1px solid var(--line); }
 .brand { font-size: 1.25rem; text-decoration: none; }

@@ -1,3 +1,6 @@
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import httpx
 import pytest
 from google.genai.errors import ClientError, ServerError
@@ -39,3 +42,26 @@ def test_gemini_errors_become_model_errors(monkeypatch, error, cause, expected):
     with pytest.raises(ModelError) as caught:
         model.ask("prompt", Diagnosis)
     assert type(caught.value) is expected
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_one_question_sends_one_request_even_when_it_fails(monkeypatch, status):
+    requests = []
+
+    class Refuse(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(self.path)
+            self.send_error(status)
+
+        def log_message(self, *arguments):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Refuse)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    with pytest.raises(TemporaryModelError):
+        GeminiModel().ask("prompt", Diagnosis)
+    server.shutdown()
+    server.server_close()
+    assert len(requests) == 1

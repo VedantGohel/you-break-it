@@ -8,12 +8,13 @@ import argparse
 import csv
 import json
 import random
+import time
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from evals.run import RESULTS_DIR, read_scores
+from evals.run import APPROVED_HELP, RESULTS_DIR, CountingModel, read_scores, real_budget
 from evals.scoring import results_file
 from repair.model import GeminiModel, RepairModel
 from repair.prompts.load import fill_prompt
@@ -33,7 +34,9 @@ def report_text(report: dict) -> str:
     return "\n".join(f"{name.replace('_', ' ')}: {text}" for name, text in report.items())
 
 
-def score_reports(scores: list[dict], model: RepairModel, sheet: Path = SHEET) -> None:
+def score_reports(
+    scores: list[dict], model: RepairModel, sheet: Path = SHEET, pause: float = 0
+) -> None:
     """Score a random sample. The person's column starts empty and the AI's score comes last."""
     written = [score for score in scores if score["report"]]
     sample = random.Random(SEED).sample(written, min(EVALS.judged_reports, len(written)))
@@ -43,6 +46,7 @@ def score_reports(scores: list[dict], model: RepairModel, sheet: Path = SHEET) -
         for score in sample:
             text = report_text(score["report"])
             answer = model.ask(fill_prompt("judge_report", report=text), Clarity).value
+            time.sleep(pause)
             row = [score["bug_id"], score["strategy"], text, "", answer.reason, answer.score]
             writer.writerow(row)
 
@@ -67,8 +71,14 @@ def compare_scores(sheet: Path = SHEET) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Judge the clarity of incident reports.")
     parser.add_argument("action", choices=["score", "compare"])
-    if parser.parse_args().action == "score":
-        score_reports(read_scores(results_file(RESULTS_DIR, "gemini", "test")), GeminiModel())
+    parser.add_argument("--approved-calls", type=int, default=0, help=APPROVED_HELP)
+    chosen = parser.parse_args()
+    if chosen.action == "score":
+        budget = real_budget(chosen.approved_calls)
+        budget.check_room(EVALS.judged_reports)
+        scores = read_scores(results_file(RESULTS_DIR, "gemini", "test"))
+        model = CountingModel(GeminiModel(), budget)
+        score_reports(scores, model, pause=60 / EVALS.calls_per_minute)
         print(f"Fill in the my_score column of {SHEET} before looking at the AI's score.")
         return
     agreement = compare_scores()

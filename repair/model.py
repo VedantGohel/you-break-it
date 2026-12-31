@@ -40,6 +40,7 @@ class GeminiModel:
     name = MODEL.name
 
     def __init__(self) -> None:
+        # max_retries counts tries, so 1 means a question is never sent twice.
         self.chat = ChatGoogleGenerativeAI(
             model=MODEL.name, timeout=MODEL.timeout_seconds, max_retries=1
         )

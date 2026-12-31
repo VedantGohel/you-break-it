@@ -96,7 +96,7 @@ def test_stopped_evals_carry_on_without_repeating_runs(recorder, tmp_path):
 
     bugs = [BUGS["dev-01"], BUGS["dev-08"]]
     small = budget(tmp_path, approved=LIMITS.ai_calls)
-    with pytest.raises(Paused, match="approved number"):
+    with pytest.raises(Paused, match="approved"):
         run_all(bugs, ["focused"], make_model, recorder, file, small)
     assert asked == ["dev-01"]
     run_all(bugs, ["focused"], make_model, recorder, file, budget(tmp_path))
@@ -120,9 +120,28 @@ def test_no_call_is_made_beyond_the_approved_number(recorder, tmp_path):
 
 
 def test_daily_limit_is_remembered_between_runs(tmp_path):
-    budget(tmp_path).add(EVALS.calls_per_day)
+    for _ in range(EVALS.calls_per_day):
+        budget(tmp_path).count_one()
     with pytest.raises(Paused, match="Today"):
-        budget(tmp_path).check_room()
+        budget(tmp_path).check_room(1)
+
+
+def test_approved_total_survives_a_restart_and_counts_failed_calls(recorder, tmp_path):
+    outage = TemporaryModelError("The AI call failed: 503")
+    with pytest.raises(Paused, match="unavailable"):
+        run_all(
+            [BUGS["dev-01"]],
+            ["focused"],
+            lambda bug: ScriptedModel(outage, outage),
+            recorder,
+            tmp_path / "scores.jsonl",
+            budget(tmp_path),
+        )
+    _, total = budget(tmp_path).used()
+    assert total == 2 * EVALS.tries_when_unavailable
+    budget(tmp_path, approved=total + 1).check_room(1)
+    with pytest.raises(Paused, match="approved"):
+        budget(tmp_path, approved=total + 1).check_room(2)
 
 
 def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path):

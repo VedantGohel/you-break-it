@@ -17,12 +17,13 @@ from zoneinfo import ZoneInfo
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from pydantic import BaseModel
 
 from app.stand_in import StandInModel
 from bugs.load import Bug, break_shop, load_bugs
 from evals.scoring import BASELINE, Score, results_file, score_baseline, score_repair
 from repair.context import STRATEGIES
-from repair.model import GeminiModel, RepairModel, TemporaryModelError
+from repair.model import Answer, GeminiModel, RepairModel, TemporaryModelError
 from repair.settings import EVALS, LIMITS
 from repair.tracing import RunRecorder, connect_langfuse
 from repair.workflow import build_workflow, new_repair
@@ -31,6 +32,7 @@ RESULTS_DIR = Path(__file__).with_name("results")
 TRACES_DIR = Path(__file__).parents[1] / "var" / "evals"
 
 
+APPROVED_HELP = "most real AI calls allowed in total, counting every earlier run"
 # The daily quota starts again at midnight Pacific time.
 QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
 
@@ -40,46 +42,55 @@ class Paused(Exception):
 
 
 class CallBudget:
-    """Counts AI calls per day in a file, and spaces runs out to respect the minute limit."""
+    """Counts every real request in a file, so a restart can't go past the approved total."""
+
+    calls_per_day = EVALS.calls_per_day
 
     def __init__(self, file: Path, approved_calls: int, sleep: Callable[[float], None]):
         self.file = file
         self.approved_calls = approved_calls
         self.sleep = sleep
-        self.used_now = 0
 
-    def used_today(self) -> int:
+    def used(self) -> tuple[int, int]:
+        """Requests sent today, and in total."""
         if not self.file.exists():
-            return 0
+            return 0, 0
         saved = json.loads(self.file.read_text(encoding="utf-8"))
-        return saved["calls"] if saved["day"] == str(datetime.now(QUOTA_ZONE).date()) else 0
+        today = str(datetime.now(QUOTA_ZONE).date())
+        return saved["today"] if saved["day"] == today else 0, saved["total"]
 
-    def check_room(self) -> None:
-        """Only start a run if its largest possible number of calls still fits."""
-        if self.used_now + LIMITS.ai_calls > self.approved_calls:
-            raise Paused(f"The approved number of AI calls ({self.approved_calls}) is used up.")
-        if self.used_today() + LIMITS.ai_calls > EVALS.calls_per_day:
+    def check_room(self, calls: int) -> None:
+        """Only start work if the largest number of requests it could send still fits."""
+        today, total = self.used()
+        if total + calls > self.approved_calls:
+            raise Paused(f"{total} of the {self.approved_calls} approved AI calls are used.")
+        if today + calls > self.calls_per_day:
             raise Paused("Today's AI calls are used up.")
 
-    def add(self, calls: int) -> None:
-        today = {"day": str(datetime.now(QUOTA_ZONE).date()), "calls": self.used_today() + calls}
-        self.file.write_text(json.dumps(today), encoding="utf-8")
-        self.used_now += calls
-        # Waiting between runs, not inside them, keeps the wait out of the repair time.
+    def count_one(self) -> None:
+        today, total = self.used()
+        day = str(datetime.now(QUOTA_ZONE).date())
+        saved = {"day": day, "today": today + 1, "total": total + 1}
+        self.file.write_text(json.dumps(saved), encoding="utf-8")
+
+    def wait_after(self, calls: int) -> None:
+        """Waiting between runs, not inside them, keeps the wait out of the repair time."""
         self.sleep(60 * calls / EVALS.calls_per_minute)
 
 
 class CountingModel:
-    """Passes questions on, counting them and remembering if the AI was unavailable."""
+    """Counts each request before it is sent and remembers if the AI was unavailable."""
 
-    def __init__(self, model: RepairModel):
+    def __init__(self, model: RepairModel, budget: CallBudget):
         self.model = model
         self.name = model.name
+        self.budget = budget
         self.calls = 0
         self.unavailable = False
 
-    def ask(self, prompt, shape):
+    def ask(self, prompt: str, shape: type[BaseModel]) -> Answer:
         self.calls += 1
+        self.budget.count_one()
         try:
             return self.model.ask(prompt, shape)
         except TemporaryModelError:
@@ -123,10 +134,10 @@ def run_with_retries(
     if strategy == BASELINE:
         return run_bug(bug, strategy, None, recorder)
     for _ in range(EVALS.tries_when_unavailable):
-        budget.check_room()
-        model = CountingModel(make_model(bug))
+        budget.check_room(LIMITS.ai_calls)
+        model = CountingModel(make_model(bug), budget)
         score = run_bug(bug, strategy, model, recorder)
-        budget.add(model.calls)
+        budget.wait_after(model.calls)
         if not model.unavailable:
             return score
         budget.sleep(EVALS.wait_when_unavailable)
@@ -152,13 +163,25 @@ def run_all(
         print(f"{number}/{len(waiting)} {bug.id} {strategy}: {score.outcome}")
 
 
+def chosen_bugs(split: str, names: list[str] | None) -> list[Bug]:
+    bugs = load_bugs(split)
+    unknown = set(names or []) - {bug.id for bug in bugs}
+    if unknown:
+        sys.exit(f"Unknown bugs: {', '.join(sorted(unknown))}")
+    return [bug for bug in bugs if names is None or bug.id in names]
+
+
+def real_budget(approved_calls: int) -> CallBudget:
+    return CallBudget(TRACES_DIR / "gemini-calls.json", approved_calls, time.sleep)
+
+
 def read_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the evals.")
     parser.add_argument("--split", choices=["dev", "test"], required=True)
     parser.add_argument("--model", choices=["stand-in", "gemini"], required=True)
     parser.add_argument("--strategies", nargs="+", default=[*STRATEGIES, BASELINE])
-    parser.add_argument("--bugs", type=int, help="only the first this many bugs")
-    parser.add_argument("--approved-calls", type=int, default=0, help="most real AI calls to make")
+    parser.add_argument("--bugs", nargs="+", metavar="ID", help="only these bugs")
+    parser.add_argument("--approved-calls", type=int, default=0, help=APPROVED_HELP)
     return parser.parse_args()
 
 
@@ -168,15 +191,15 @@ def main() -> None:
     real = chosen.model == "gemini"
     recorder = RunRecorder(TRACES_DIR / f"{chosen.model}.db", connect_langfuse() if real else None)
     make_model = (lambda bug: GeminiModel()) if real else StandInModel
-    budget = CallBudget(
-        TRACES_DIR / f"{chosen.model}-calls.json",
-        chosen.approved_calls if real else 1_000_000,
-        time.sleep if real else lambda seconds: None,
-    )
+    if real:
+        budget = real_budget(chosen.approved_calls)
+    else:
+        budget = CallBudget(TRACES_DIR / "stand-in-calls.json", sys.maxsize, lambda seconds: None)
+        budget.calls_per_day = sys.maxsize
     file = results_file(RESULTS_DIR if real else TRACES_DIR, chosen.model, chosen.split)
     try:
         run_all(
-            load_bugs(chosen.split)[: chosen.bugs],
+            chosen_bugs(chosen.split, chosen.bugs),
             chosen.strategies,
             make_model,
             recorder,
