@@ -54,7 +54,7 @@ stuck_after_seconds = 180
 live_model = "stand-in"
 strategy = "focused"
 repairs_per_visitor = 3
-repairs_per_day = 40
+repairs_per_day = 10
 visit_hours = 2
 
 [evals]
