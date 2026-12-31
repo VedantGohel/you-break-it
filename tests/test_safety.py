@@ -86,5 +86,8 @@ def test_shop_data_cannot_close_its_own_block():
 def test_tools_cannot_read_outside_the_shop(tmp_path):
     copy = break_shop(tmp_path / "copy", load_bugs("dev")[0])
     for file in ("../history.json", "../../bugs/dev.toml", "config.json"):
-        assert "no source file" in use_tool(copy, ToolRequest(tool="read_file", file=file))
-    assert "missing an argument" in use_tool(copy, ToolRequest(tool="read_file"))
+        assert use_tool(copy, ToolRequest(tool="read_file", file=file)) == (
+            f"There is no source file called {file}.",
+            False,
+        )
+    assert "missing an argument" in use_tool(copy, ToolRequest(tool="read_file"))[0]

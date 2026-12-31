@@ -35,3 +35,14 @@ named_files = 4000
 releases = 100
 file_list = 200
 lessons = 500
+
+[alerts]
+# Rules look at this many of the latest finished runs.
+window = 20
+fewest_runs = 5
+lowest_fix_rate = 0.6
+# A run costing this many times the median is unusual.
+cost_multiple = 3.0
+tool_errors = 5
+same_request_repeats = 3
+stuck_after_seconds = 180

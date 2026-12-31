@@ -25,8 +25,20 @@ class Limits:
     lowest_confidence: float
 
 
+@dataclass(frozen=True)
+class AlertRules:
+    window: int
+    fewest_runs: int
+    lowest_fix_rate: float
+    cost_multiple: float
+    tool_errors: int
+    same_request_repeats: int
+    stuck_after_seconds: int
+
+
 _values = tomllib.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
 MODEL = ModelSettings(**_values["model"])
+ALERT_RULES = AlertRules(**_values["alerts"])
 LIMITS = Limits(**_values["limits"])
 PROMPT_VERSION = _values["prompts"]["version"]
 BUDGETS: dict[str, dict[str, int]] = _values["budgets"]

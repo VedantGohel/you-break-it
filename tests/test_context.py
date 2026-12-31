@@ -10,6 +10,7 @@ from checks.runner import run_checks
 from repair.context import LESSONS_FILE, STRATEGIES, Problem
 from repair.log_lines import without_repeats
 from repair.settings import BUDGETS
+from repair.tracing import RunRecorder
 from repair.workflow import build_workflow, new_repair
 from tests.scripted_model import ScriptedModel, diagnosis, fix, look_at
 
@@ -49,7 +50,7 @@ def test_whole_prompts_do_not_show_the_answer(tmp_path):
         fix(edit.file, edit.replace, edit.find),
     )
     copy = break_shop(tmp_path / "copy", bug)
-    workflow = build_workflow(model, InMemorySaver())
+    workflow = build_workflow(model, InMemorySaver(), RunRecorder(tmp_path / "traces.db"))
     workflow.invoke(
         new_repair(copy, "focused_memory", bug.id), {"configurable": {"thread_id": "1"}}
     )

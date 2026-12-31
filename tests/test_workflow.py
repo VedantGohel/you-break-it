@@ -10,6 +10,7 @@ from bugs.load import Bug, break_shop, load_bugs
 from repair.model import ModelError
 from repair.settings import LIMITS
 from repair.shop_copy import ShopCopy
+from repair.tracing import RunRecorder
 from repair.workflow import build_workflow, new_repair
 from tests.scripted_model import ScriptedModel, diagnosis, fix, look_at
 
@@ -30,8 +31,12 @@ def shop_code(copy: ShopCopy) -> dict[str, str]:
     }
 
 
+def recorder_for(copy: ShopCopy) -> RunRecorder:
+    return RunRecorder(copy.folder.parent / "traces.db")
+
+
 def start(copy: ShopCopy, model: ScriptedModel) -> tuple:
-    workflow = build_workflow(model, InMemorySaver())
+    workflow = build_workflow(model, InMemorySaver(), recorder_for(copy))
     return workflow, workflow.invoke(new_repair(copy, "focused"), THREAD)
 
 
@@ -78,12 +83,14 @@ def test_checkout_fix_waits_for_approval_and_resumes_after_a_restart(tmp_path):
 
     first = sqlite3.connect(database, check_same_thread=False)
     model = ScriptedModel(diagnosis("fix_code", "orders.py"), right_fix(bug))
-    paused = build_workflow(model, SqliteSaver(first)).invoke(new_repair(copy, "focused"), THREAD)
+    paused = build_workflow(model, SqliteSaver(first), recorder_for(copy)).invoke(
+        new_repair(copy, "focused"), THREAD
+    )
     assert "outcome" not in paused
     first.close()
 
     second = sqlite3.connect(database, check_same_thread=False)
-    workflow = build_workflow(ScriptedModel(), SqliteSaver(second))
+    workflow = build_workflow(ScriptedModel(), SqliteSaver(second), recorder_for(copy))
     state = workflow.invoke(Command(resume=True), THREAD)
     second.close()
     assert state["outcome"] == "fixed"

@@ -1,4 +1,4 @@
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, ToolException, tool
 from pydantic import ValidationError
 
 from checks.health import HEALTH_CHECKS
@@ -49,7 +49,7 @@ def build_tools(copy: ShopCopy) -> dict[str, BaseTool]:
     def read_file(file: str, first_line: int = 1, last_line: int = 400) -> str:
         """Show part of a source file."""
         if file not in source_files(copy.shop_dir):
-            return f"There is no source file called {file}."
+            raise ToolException(f"There is no source file called {file}.")
         lines = (copy.shop_dir / file).read_text(encoding="utf-8").splitlines()
         return "\n".join(lines[max(first_line, 1) - 1 : last_line]) or "No lines there."
 
@@ -94,14 +94,17 @@ def build_tools(copy: ShopCopy) -> dict[str, BaseTool]:
     return {entry.name: entry for entry in tools}
 
 
-def use_tool(copy: ShopCopy, request: ToolRequest) -> str:
+def use_tool(copy: ShopCopy, request: ToolRequest) -> tuple[str, bool]:
+    """Return the tool's result, and whether the request worked."""
     chosen = build_tools(copy)[request.tool]
     given = request.model_dump(exclude={"tool"}, exclude_none=True)
     arguments = {name: value for name, value in given.items() if name in chosen.args}
     try:
         result = chosen.invoke(arguments)
     except ValidationError:
-        return f"{request.tool} is missing an argument it needs."
+        return f"{request.tool} is missing an argument it needs.", False
+    except ToolException as error:
+        return str(error), False
     if len(result) > LIMITS.tool_result_characters:
-        return result[: LIMITS.tool_result_characters] + "\n[cut: ask for a smaller part]"
-    return result
+        result = result[: LIMITS.tool_result_characters] + "\n[cut: ask for a smaller part]"
+    return result, True

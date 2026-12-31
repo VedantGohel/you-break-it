@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
@@ -25,11 +26,13 @@ from repair.safety import fix_problems, needs_approval, source_files
 from repair.settings import LIMITS
 from repair.shop_copy import ShopCopy
 from repair.tools import build_tools, use_tool
+from repair.tracing import RunRecorder
 
 URGENT_CHECKS = {"browse", "log_in", "checkout"}
 
 
 class RepairState(TypedDict, total=False):
+    run_id: str
     copy_folder: str
     incident: dict
     failed: list[dict]
@@ -58,6 +61,7 @@ Node = Callable[[RepairState], RepairState]
 
 def new_repair(copy: ShopCopy, strategy: str, bug_id: str = "") -> RepairState:
     return RepairState(
+        run_id=uuid.uuid4().hex,
         strategy=strategy,
         bug_id=bug_id,
         copy_folder=str(copy.folder),
@@ -76,14 +80,23 @@ def new_repair(copy: ShopCopy, strategy: str, bug_id: str = "") -> RepairState:
     )
 
 
-def timed(node: Node) -> Node:
-    """Count working time only, so waiting for approval doesn't use up the limit."""
+def recorded(name: str, node: Node, recorder: RunRecorder) -> Node:
+    """Record the step. Count working time only, so waiting for approval is free."""
 
     def run(state: RepairState) -> RepairState:
         started = time.monotonic()
-        update = node(state)
+        try:
+            with recorder.step(state["run_id"], "node", name) as step:
+                update = node(state)
+                step.output = update
+        except GraphInterrupt:
+            recorder.save_run(state, "waiting")
+            raise
         used = state["seconds_used"] + time.monotonic() - started
-        return {**update, "seconds_used": used}
+        update = {**update, "seconds_used": used}
+        finished = name == "write_report" or update.get("outcome") == "healthy"
+        recorder.save_run({**state, **update}, "finished" if finished else "running")
+        return update
 
     return run
 
@@ -130,16 +143,6 @@ def build_context(state: RepairState) -> RepairState:
     failed = [CheckResult(**result) for result in state["failed"]]
     problem = Problem(shop_copy(state), failed, state["bug_id"])
     return {"context": [asdict(part) for part in STRATEGIES[state["strategy"]](problem)]}
-
-
-def investigate(state: RepairState) -> RepairState:
-    diagnosis = Diagnosis(**state["diagnosis"])
-    count = state["investigations"] + 1
-    if diagnosis.request is None:
-        return {"investigations": count, "findings": state["findings"] + ["No tool was named."]}
-    asked = diagnosis.request.model_dump_json(exclude_none=True)
-    result = use_tool(shop_copy(state), diagnosis.request)
-    return {"investigations": count, "findings": state["findings"] + [f"{asked}\n{result}"]}
 
 
 def decide(state: RepairState) -> RepairState:
@@ -252,14 +255,25 @@ def after_approval(state: RepairState) -> str:
 
 
 def ask_model(
-    model: RepairModel, state: RepairState, prompt: str, shape: type[BaseModel], field: str
+    model: RepairModel,
+    recorder: RunRecorder,
+    state: RepairState,
+    prompt: str,
+    shape: type[BaseModel],
+    field: str,
 ) -> RepairState:
     """Make one AI call and store the answer, or record why the repair has to stop."""
     calls = state["ai_calls"] + 1
-    try:
-        answer = model.ask(prompt, shape)
-    except ModelError as error:
-        return {"ai_calls": calls, "stopped_because": str(error)}
+    with recorder.step(state["run_id"], "ai", field) as step:
+        step.input = prompt
+        try:
+            answer = model.ask(prompt, shape)
+        except ModelError as error:
+            step.error = str(error)
+            return {"ai_calls": calls, "stopped_because": str(error)}
+        step.output = answer.value.model_dump()
+        step.input_tokens = answer.input_tokens
+        step.output_tokens = answer.output_tokens
     return {
         field: answer.value.model_dump(),
         "ai_calls": calls,
@@ -268,7 +282,22 @@ def ask_model(
     }
 
 
-def ai_nodes(model: RepairModel) -> dict[str, Node]:
+def nodes_that_call_out(model: RepairModel, recorder: RunRecorder) -> dict[str, Node]:
+    """The steps that use the AI or a tool, each recorded inside its own step."""
+
+    def investigate(state: RepairState) -> RepairState:
+        count = state["investigations"] + 1
+        request = Diagnosis(**state["diagnosis"]).request
+        if request is None:
+            return {"investigations": count, "findings": state["findings"] + ["No tool was named."]}
+        asked = request.model_dump_json(exclude_none=True)
+        with recorder.step(state["run_id"], "tool", request.tool) as step:
+            step.input = asked
+            result, worked = use_tool(shop_copy(state), request)
+            step.output = result
+            step.error = None if worked else result
+        return {"investigations": count, "findings": state["findings"] + [f"{asked}\n{result}"]}
+
     def diagnose(state: RepairState) -> RepairState:
         tools = build_tools(shop_copy(state)).values()
         prompt = fill_prompt(
@@ -279,7 +308,7 @@ def ai_nodes(model: RepairModel) -> dict[str, Node]:
             findings=as_lines(state["findings"]),
             earlier_attempts=as_lines(state["earlier_attempts"]),
         )
-        return ask_model(model, state, prompt, Diagnosis, "diagnosis")
+        return ask_model(model, recorder, state, prompt, Diagnosis, "diagnosis")
 
     def write_fix(state: RepairState) -> RepairState:
         copy = shop_copy(state)
@@ -297,7 +326,7 @@ def ai_nodes(model: RepairModel) -> dict[str, Node]:
             findings=as_lines(state["findings"]),
             earlier_attempts=as_lines(state["earlier_attempts"]),
         )
-        return ask_model(model, state, prompt, CodeFix, "fix")
+        return ask_model(model, recorder, state, prompt, CodeFix, "fix")
 
     def write_report(state: RepairState) -> RepairState:
         facts = {
@@ -308,12 +337,17 @@ def ai_nodes(model: RepairModel) -> dict[str, Node]:
             "why it stopped": state["stopped_because"],
         }
         prompt = fill_prompt("write_report", facts=facts)
-        update = ask_model(model, state, prompt, IncidentReport, "report")
+        update = ask_model(model, recorder, state, prompt, IncidentReport, "report")
         if "report" not in update:
             update["report"] = plain_report(state).model_dump()
         return update
 
-    return {"diagnose": diagnose, "write_fix": write_fix, "write_report": write_report}
+    return {
+        "investigate": investigate,
+        "diagnose": diagnose,
+        "write_fix": write_fix,
+        "write_report": write_report,
+    }
 
 
 def plain_report(state: RepairState) -> IncidentReport:
@@ -335,13 +369,14 @@ def plain_report(state: RepairState) -> IncidentReport:
     )
 
 
-def build_workflow(model: RepairModel, checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
+def build_workflow(
+    model: RepairModel, checkpointer: BaseCheckpointSaver, recorder: RunRecorder
+) -> CompiledStateGraph:
     graph = StateGraph(RepairState)
     nodes = {
         "monitor": monitor,
         "open_incident": open_incident,
         "build_context": build_context,
-        "investigate": investigate,
         "decide": decide,
         "check_fix": check_fix,
         "run_tests": run_tests,
@@ -350,10 +385,10 @@ def build_workflow(model: RepairModel, checkpointer: BaseCheckpointSaver) -> Com
         "release": release,
         "ask_human": ask_human,
         "restore": restore,
-        **ai_nodes(model),
+        **nodes_that_call_out(model, recorder),
     }
     for name, node in nodes.items():
-        graph.add_node(name, timed(node))
+        graph.add_node(name, recorded(name, node, recorder))
 
     graph.add_edge(START, "monitor")
     graph.add_conditional_edges("monitor", after_monitor, ["open_incident", END])
