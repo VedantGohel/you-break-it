@@ -86,7 +86,9 @@ The split is uneven, so repeating these runs helped "everything" most. That is w
 
 The cost of the thrown-away runs is not in the averages. Google sent no token counts for the calls that were cut off, so their real cost is not known.
 
-One fix to the agent came after the test. A lost connection used to crash a repair, because Google's library reports it with an error the code did not know. `repair/model.py` now treats it as a temporary error, which ends the repair and brings the last good version back. The prompts, the context and the choices the agent makes are the same as in the test.
+Two fixes came after the test. A lost connection used to crash a repair, because Google's library reports it with an error the code did not know. `repair/model.py` now treats it as a temporary error, which ends the repair and brings the last good version back. The prompts, the context and the choices the agent makes are the same as in the test.
+
+The first test run on Linux found that error traces there still named the folder Python is installed in. `checks/runner.py` now hides it. On Windows, where the full test ran, that folder was already hidden, so nothing the agent saw in the test changes.
 
 Limits of the method: one run per bug can't show how much the same strategy varies between runs. The bugs were written for this project, so they are tidier than real ones. The approval step is always answered yes, so the scores measure the agent alone.
 

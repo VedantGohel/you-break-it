@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from bugs.load import Bug, break_shop, load_bugs
+from checks.runner import hide_folders
 from repair.context import LESSONS_FILE, STRATEGIES, Problem
 from repair.log_lines import without_repeats
 from repair.settings import BUDGETS
@@ -108,3 +110,19 @@ def test_repeated_log_lines_are_shown_once_with_a_count():
     text = without_repeats([*lines, {**lines[0], "event": "other"}])
     assert len(text.splitlines()) == 2
     assert "(seen 3 times)" in text
+
+
+@pytest.mark.parametrize(
+    ("path", "shown"),
+    [
+        ("/home/me/python/lib/python3.12/pathlib.py", "lib/python3.12/pathlib.py"),
+        (
+            "/home/me/site/.venv/lib/python3.12/site-packages/jinja2/a.py",
+            "site-packages/jinja2/a.py",
+        ),
+        ("C:\\\\Users\\\\me\\\\Python312\\\\Lib\\\\pathlib.py", "Lib/pathlib.py"),
+    ],
+    ids=["Linux", "Linux package", "Windows"],
+)
+def test_folder_of_python_itself_is_hidden(path, shown):
+    assert hide_folders(f'File "{path}", line 1', Path("shop-copy")) == f'File "{shown}", line 1'

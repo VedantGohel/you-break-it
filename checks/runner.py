@@ -10,7 +10,8 @@ from repair.shop_process import ShopDown, send_requests
 
 # A Saturday, so delivery dates have to skip a Sunday.
 SHOP_OPENS = datetime(2026, 3, 28, 10, 0)
-LOCAL_PATH = re.compile(r'File (\\?")[^"]*[\\/]+(shop|site-packages|Lib)[\\/]+')
+# Python's own files are in Lib on Windows and in a folder such as lib/python3.12 on Linux.
+LOCAL_PATH = re.compile(r'File (\\?")[^"]*[\\/]+(shop|site-packages|Lib|lib/python[\d.]+)[\\/]+')
 SPOT = re.compile(r'data-check="([\w-]+)"[^>]*>([^<]*)')
 
 
