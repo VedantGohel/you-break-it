@@ -88,6 +88,19 @@ def fix_rate_chart(summary: dict) -> alt.LayerChart:
     return line + base.mark_point(size=140, filled=True).encode(x=alt.X("value:Q", **percent))
 
 
+def main_finding(scores: list[dict], summary: dict) -> None:
+    """Shown only while the results support it: a clear saving and no clear change in fixes."""
+    cost = difference(scores, "focused", "everything", "cost")
+    fixes = difference(scores, "focused", "everything", "true_fix_rate")
+    if cost is None or fixes is None or cost["high"] >= 0 or not could_be_chance(fixes):
+        return
+    saved = -cost["value"] / summary["everything"]["cost"]["value"]
+    st.write(
+        f"**Showing the AI only what matters cut the cost by {saved:.0%}, with no clear "
+        "difference in fixes.**"
+    )
+
+
 def plain_comparison(scores: list[dict]) -> None:
     gap = difference(scores, "focused", "everything", "true_fix_rate")
     if gap is None:
@@ -181,6 +194,7 @@ def page() -> None:
         st.info("The evals have not been run yet, so there are no numbers to show.")
         return
     summary = summarise(scores)
+    main_finding(scores, summary)
     st.altair_chart(fix_rate_chart(summary), width="stretch")
     plain_comparison(scores)
     old_limit_note(scores)

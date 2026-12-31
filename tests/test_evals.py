@@ -4,6 +4,7 @@ from contextlib import nullcontext
 
 import pytest
 from google.genai.errors import APIError
+from streamlit.testing.v1 import AppTest
 
 from app import results
 from app.stand_in import StandInModel
@@ -381,9 +382,34 @@ def test_gate_fails_on_a_drop_or_a_missing_strategy():
     assert len(drops(current, {"focused": 0.9, "everything": 0.2})) == 2
 
 
-def test_results_page_shows_nothing_until_there_are_results(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
+def test_results_page_opens_with_the_saving():
+    script = "from app import results\nresults.page()"
+    page = AppTest.from_string(script, default_timeout=60).run()
+    assert not page.exception
+    assert "cut the cost by 43%, with no clear difference in fixes" in page.markdown[1].value
 
+
+@pytest.mark.parametrize(
+    "cost, fixes",
+    [((-0.1, 0.1), (-0.1, 0.1)), ((-0.2, -0.1), (-0.2, -0.1))],
+    ids=["saving may be chance", "fixes clearly differ"],
+)
+def test_main_finding_is_hidden_when_results_do_not_support_it(cost, fixes, monkeypatch):
+    gaps = {"cost": cost, "true_fix_rate": fixes}
+    shown = []
+    monkeypatch.setattr(
+        results,
+        "difference",
+        lambda scores, better, worse, metric: dict(
+            zip(("low", "high"), gaps[metric], strict=True), value=gaps[metric][0]
+        ),
+    )
+    monkeypatch.setattr(results.st, "write", shown.append)
+    results.main_finding([], {"everything": {"cost": {"value": 1.0}}})
+    assert not shown
+
+
+def test_results_page_shows_nothing_until_there_are_results(tmp_path, monkeypatch):
     script = "from app import results\nresults.page()"
     monkeypatch.setattr(results, "TEST_RESULTS", tmp_path / "gemini-test.jsonl")
     page = AppTest.from_string(script, default_timeout=60).run()
