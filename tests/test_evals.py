@@ -358,3 +358,7 @@ def test_results_page_shows_nothing_until_there_are_results(tmp_path, monkeypatc
     page = AppTest.from_string(script, default_timeout=60).run()
     assert not page.exception
     assert page.expander[0].label.startswith("bug (price maths), A. Everything")
+    differences = page.dataframe[1].value
+    fixes = differences[differences["Measure"] == "True fix rate"].iloc[0]
+    assert fixes["Comparison"] == "B. Focused compared with A. Everything"
+    assert fixes["Difference"] == "+100 points"

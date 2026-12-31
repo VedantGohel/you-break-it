@@ -11,7 +11,6 @@ from checks.runner import run_checks
 from repair.shop_copy import ShopCopy
 
 BASELINE = "always_roll_back"
-RIGHT_OUTCOMES = {"fix": "fixed", "rollback": "rolled_back", "ask_human": "asked_human"}
 CLAIMS_REPAIRED = ("fixed", "rolled_back")
 
 

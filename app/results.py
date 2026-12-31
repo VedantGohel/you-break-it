@@ -32,6 +32,21 @@ AVERAGES = {
     "blocked_edits": ("Edits blocked by safety rules", "{:.2f}"),
 }
 
+COMPARISONS = [("focused", "everything"), ("focused_memory", "focused")]
+
+
+def points(share: float) -> str:
+    return f"{share * 100:+.0f} points"
+
+
+COMPARED = {
+    "true_fix_rate": ("True fix rate", points),
+    "right_cause_rate": ("Right cause", points),
+    "cost": ("Cost per repair", lambda dollars: f"{dollars:+.4f} dollars"),
+    "ai_calls": ("AI calls per repair", lambda calls: f"{calls:+.1f}"),
+    "seconds": ("Time per repair", lambda seconds: f"{seconds:+.0f} s"),
+}
+
 
 def as_range(measured: dict | None, style: str) -> str:
     if measured is None:
@@ -70,14 +85,37 @@ def plain_comparison(scores: list[dict]) -> None:
     gap = difference(scores, "focused", "everything", "true_fix_rate")
     if gap is None:
         return
-    sure = gap["low"] > 0 or gap["high"] < 0
-    points = f"{abs(gap['value']) * 100:.0f} percentage points"
+    size = f"{abs(gap['value']) * 100:.0f} percentage points"
     direction = "more" if gap["value"] > 0 else "fewer"
-    ending = "" if sure else " The range includes zero, so this could be chance."
+    ending = " The range includes zero, so this could be chance." if could_be_chance(gap) else ""
     st.write(
-        f"On the same {gap['count']} bugs, focused context fixed {points} {direction} than showing "
+        f"On the same {gap['count']} bugs, focused context fixed {size} {direction} than showing "
         f"everything (95% range {gap['low'] * 100:+.0f} to {gap['high'] * 100:+.0f}).{ending}"
     )
+
+
+def could_be_chance(gap: dict) -> bool:
+    return gap["low"] <= 0 <= gap["high"]
+
+
+def differences_table(scores: list[dict]) -> pd.DataFrame:
+    """The planned comparisons from docs/design.md, bug by bug."""
+    rows = []
+    for better, worse in COMPARISONS:
+        for metric, (name, style) in COMPARED.items():
+            gap = difference(scores, better, worse, metric)
+            if gap is None:
+                continue
+            rows.append(
+                {
+                    "Comparison": f"{NAMES[better]} compared with {NAMES[worse]}",
+                    "Measure": name,
+                    "Difference": style(gap["value"]),
+                    "95% range": f"{style(gap['low'])} to {style(gap['high'])}",
+                    "Could be chance": "Yes" if could_be_chance(gap) else "No",
+                }
+            )
+    return pd.DataFrame(rows)
 
 
 def went_right(score: dict) -> bool:
@@ -125,5 +163,7 @@ def page() -> None:
     plain_comparison(scores)
     st.dataframe(comparison_table(summary), width="stretch")
     st.caption("Averages, with 95% bootstrap ranges in brackets. Costs use the paid price.")
+    st.subheader("Differences on the same bugs")
+    st.dataframe(differences_table(scores), hide_index=True, width="stretch")
     failures(scores)
     judge_note()
