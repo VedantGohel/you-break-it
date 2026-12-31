@@ -80,6 +80,8 @@ The split is uneven, so repeating these runs helped "everything" most. That is w
 
 The cost of the thrown-away runs is not in the averages. Google sent no token counts for the calls that were cut off, so their real cost is not known.
 
+One fix to the agent came after the test. A lost connection used to crash a repair, because Google's library reports it with an error the code did not know. `repair/model.py` now treats it as a temporary error, which ends the repair and brings the last good version back. The prompts, the context and the choices the agent makes are the same as in the test.
+
 Limits of the method: one run per bug can't show how much the same strategy varies between runs. The bugs were written for this project, so they are tidier than real ones. The approval step is always answered yes, so the scores measure the agent alone.
 
 One measure is known to be slightly unfair. The agent is told to answer "none" when the cause is outside the shop, and a wrong value in `config.json` can be read that way. In one of the 30 development runs it described such a fault correctly, undid the release, and still answered "none", which counts as a wrong cause. This can affect the 3 test bugs caused by settings. It was found before the test run and left as it is, so the development and test results come from the same agent.

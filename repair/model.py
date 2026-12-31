@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+import httpx2
 from google.genai.errors import APIError
 from langchain_core.exceptions import LangChainException
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -10,7 +11,9 @@ from pydantic import BaseModel
 
 from repair.settings import MODEL
 
-GEMINI_ERRORS = (APIError, ChatGoogleGenerativeAIError, LangChainException, httpx.HTTPError)
+# Google's library uses httpx2, or httpx when httpx2 is not installed.
+NETWORK_ERRORS = (httpx2.HTTPError, httpx.HTTPError)
+GEMINI_ERRORS = (APIError, ChatGoogleGenerativeAIError, LangChainException, *NETWORK_ERRORS)
 
 
 class ModelError(Exception):
@@ -71,7 +74,7 @@ class GeminiModel:
 def is_temporary(error: BaseException | None) -> bool:
     """LangChain wraps Google's error, so look through the chain of causes."""
     while error is not None:
-        if isinstance(error, httpx.HTTPError):
+        if isinstance(error, NETWORK_ERRORS):
             return True
         if isinstance(error, APIError):
             return error.code in (408, 429) or error.code >= 500

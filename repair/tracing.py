@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -112,7 +112,7 @@ class RunRecorder:
         if paused:
             raise paused
 
-    def langfuse_step(self, run_id: str, kind: str, name: str):
+    def langfuse_step(self, run_id: str, kind: str, name: str) -> AbstractContextManager:
         if self.langfuse is None:
             return nullcontext()
         # Nodes start from the run's own trace ID, so a resumed run continues the same trace.

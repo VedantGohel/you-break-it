@@ -16,7 +16,6 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import httpx2
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
@@ -152,7 +151,7 @@ class CountingModel:
         self.calls += 1
         started = time.monotonic()
         try:
-            answer = self.send(prompt, shape)
+            answer = self.model.ask(prompt, shape)
         except ModelError as error:
             seconds = time.monotonic() - started
             code = getattr(error.__cause__, "code", None)
@@ -171,13 +170,6 @@ class CountingModel:
             self.seconds.append(round(time.monotonic() - started, 1))
         self.budget.give_back(highest_cost - cost_of(answer.input_tokens, answer.output_tokens))
         return answer
-
-    def send(self, prompt: str, shape: type[BaseModel]) -> Answer:
-        try:
-            return self.model.ask(prompt, shape)
-        except httpx2.HTTPError as error:
-            # Google's library reports a lost connection with httpx2 errors.
-            raise TemporaryModelError(f"The AI call failed: {type(error).__name__}") from error
 
 
 def run_bug(bug: Bug, strategy: str, model: RepairModel, recorder: RunRecorder) -> Score:

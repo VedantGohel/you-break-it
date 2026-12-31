@@ -2,6 +2,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
+import httpx2
 import pytest
 from google.genai.errors import ClientError, ServerError
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError, GoogleRateLimitError
@@ -31,9 +32,10 @@ class FailingChat:
         (GoogleRateLimitError("quota"), google_error(ClientError, 429), TemporaryModelError),
         (google_error(ServerError, 503), None, TemporaryModelError),
         (httpx.ReadTimeout("slow"), None, TemporaryModelError),
+        (httpx2.ReadTimeout("slow"), None, TemporaryModelError),
         (ChatGoogleGenerativeAIError("bad"), google_error(ClientError, 400), ModelError),
     ],
-    ids=["quota", "server down", "timeout", "bad request"],
+    ids=["quota", "server down", "timeout", "timeout in httpx2", "bad request"],
 )
 def test_gemini_errors_become_model_errors(monkeypatch, error, cause, expected):
     monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-key")
@@ -65,3 +67,11 @@ def test_one_question_sends_one_request_even_when_it_fails(monkeypatch, status):
     server.shutdown()
     server.server_close()
     assert len(requests) == 1
+
+
+def test_lost_connection_is_a_temporary_error(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-key")
+    # Nothing listens here, so the connection really fails inside Google's library.
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:9")
+    with pytest.raises(TemporaryModelError):
+        GeminiModel().ask("prompt", Diagnosis)
