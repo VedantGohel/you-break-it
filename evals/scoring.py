@@ -12,6 +12,7 @@ from repair.shop_copy import ShopCopy
 
 BASELINE = "always_roll_back"
 CLAIMS_REPAIRED = ("fixed", "rolled_back")
+JUDGE_AGREEMENT = Path(__file__).with_name("results") / "judge_agreement.json"
 
 
 @dataclass(frozen=True)

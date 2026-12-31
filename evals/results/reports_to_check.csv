@@ -1,0 +1,101 @@
+﻿number,report,my_score
+1,"title: Incident Report: Checkout and Order Cancellation Issues
+what happened: Automated checks found that the checkout and order cancellation features failed with server errors. Service has since been restored.
+cause: The checkout process failed because the system could not properly read delivery date information when loading the order details.
+what was done: No code was changed. Further automated diagnostics stopped because an internal AI service call failed.
+follow up: The recommended next step is to continue investigating how order delivery details are saved and loaded.",
+2,"title: Resolution of Product Page Loading Errors
+what happened: Several product pages, including the mug, teapot, throw, and planter, failed to load and returned server error messages. This caused issues across product browsing, stock checks, checkout, and order cancellation checks.
+cause: A recent update to the product page template accidentally used the wrong name to display product care notes. Because the template asked for a note that did not exist under that name, the pages crashed.
+what was done: We corrected the code in the product page template to refer to the care note by its proper name. This code change resolved the crashes and returned the pages to working order.
+follow up: The problem is fully fixed, and no further action is currently required.",
+3,"title: Online Store Cart Adding Issue
+what happened: Customers were unable to add items to their shopping cart, which caused error responses across multiple checkout and cart actions. This interrupted key store functions such as calculating totals, using coupons, and completing orders.
+cause: A recent update introduced a typo in the cart totals display template, referring to subtotal incorrectly as sub_total. This caused the system to fail whenever it tried to show the totals.
+what was done: The display template was corrected by fixing the typo from sub_total to subtotal. This resolved the issue and restored normal store functionality.
+follow up: Store checks confirmed the issue is now fixed and adding items to the cart works properly again.",
+4,"title: Website Error Incident Report
+what happened: Customers were unable to browse the shop, search for items, or log in due to system errors.
+cause: The product display template was mistakenly configured to use a missing layout file instead of the correct base file.
+what was done: The product page file was updated to link to the correct template file.
+follow up: The issue is marked as fixed, and no further actions are listed.",
+5,"title: Checkout and Order Cancellation Service Incident
+what happened: The checkout and order cancellation features failed due to internal server errors. The service is currently restored after the troubleshooting session ran out of time.
+cause: The system saved the delivery date under the name 'arrives', but the order webpage expected it to be named 'delivery', causing the page to crash.
+what was done: The underlying cause was identified, but no code was changed.
+follow up: The next step is to apply a code fix to correct the mismatched delivery date field.",
+6,"title: Incorrect Cart Pricing for Multiple Items
+what happened: Customers purchasing multiple units of the same item were undercharged, such as being charged for only one item when buying two mugs or two candles.
+cause: The pricing calculation was multiplying the item price by one less than the actual quantity instead of the full quantity.
+what was done: The code was updated to correctly multiply the price by the actual quantity.
+follow up: The issue has been resolved and the fix is verified.",
+7,"title: User Login Session Incident
+what happened: A health check failed because a logged-in user named Asha was unexpectedly logged out, causing their user details to be missing from the page.
+cause: The store software mistakenly used the delivery days setting instead of the session minutes setting, which caused user sessions to expire too quickly.
+what was done: The code in app.py was updated to correctly pass the session minutes setting instead of the delivery days setting.
+follow up: The outcome is marked as fixed, and no additional follow-up actions were specified.",
+8,"title: Checkout and Order Cancellation Failure
+what happened: Automated checks for checking out and cancelling orders failed. Orders could not be completed and were missing expected confirmation details.
+cause: The external courier service SwiftCart returned a 503 Service Unavailable error. This prevented the shop from booking couriers and finishing the checkout process.
+what was done: No code was changed. The system diagnosed the issue with SwiftCart and escalated it for human assistance.
+follow up: A human team member was asked to step in to handle the next steps.",
+9,"title: Checkout and Payment Failure Incident Report
+what happened: Customers were unable to complete checkouts or cancel orders on the website. Payment processing failed during these requests because the payment service rejected the retired API version.
+cause: The recent monthly settings update changed the payment configuration to version 'v1', but the shop requires version 'v2'.
+what was done: No code was changed. The recent settings update was rolled back to return the shop to its previous working configuration.
+follow up: The shop remains rolled back to ensure checkout requests no longer use the retired payment API.",
+10,"title: User Log-In Expiration Incident
+what happened: A system log-in check failed because the user 'Asha' was unexpectedly logged out of the site. The user information was missing from the page where it was expected.
+cause: A recent release reduced the allowed login session time to three minutes in the configuration file. This caused user sessions to expire too quickly during system checks.
+what was done: The recent release was rolled back to fix the problem. No code was changed.
+follow up: The rollback successfully fulfilled the recommended next step. No additional actions or code modifications were made.",
+11,"title: Cart Addition Error Incident Report
+what happened: Customers encountered server errors whenever they tried to add items to their shopping cart. This affected various store features including cart totals, coupon usage, and checkout.
+cause: The system crashed when pricing shopping carts that did not have a coupon applied because it tried to process a missing coupon code.
+what was done: The coupon system was updated to check that a coupon code is actually present before processing it.
+follow up: The issue is resolved and the store outcome is confirmed as fixed.",
+12,"title: Incorrect Tax and Order Total Calculations
+what happened: Customers were seeing lower tax and total amounts than expected across their carts, coupons, and checkout. For instance, a cart with an expected tax of ₹34.90 was only calculated at ₹3.49.
+cause: A formula error in the pricing system divided values by 1,000 instead of 100, reducing all tax calculations to one-tenth of their correct value.
+what was done: The pricing calculation code was corrected to use the proper division and rounding values.
+follow up: The issue has been completely fixed, and no further action is required.",
+13,"title: Online Store Outage Due to New Session Error
+what happened: Visitors encountered server errors across the site when trying to browse, search, view products, or add items to their carts. Every action from a new visitor failed because new sessions could not be started.
+cause: The website assumed every visitor already had saved session details in the database, triggering an error whenever a new customer visited.
+what was done: A code update was applied to ensure the system creates a default empty session for visitors who do not have existing saved records.
+follow up: The fix successfully resolved the issue, and the store has returned to normal operation with no further actions required.",
+14,"title: Coupon Discount Processing Issue Resolved
+what happened: Customers were unable to apply discount coupons to their carts, and expected discounts were missing from checkout. The system incorrectly reported that carts were below the required minimum spend amount.
+cause: The store's coupon rules mistakenly checked if the cart total was greater than the minimum spend instead of less than it. This caused carts meeting or exceeding the minimum spend to be rejected.
+what was done: A code change was made in coupons.py to correctly check if the cart subtotal is less than the minimum spend requirement.
+follow up: The outcome is verified as fixed, and no further action is required.",
+15,"title: Incorrect Shipping Fee Calculation on Customer Orders
+what happened: Automated checks for cart totals, free delivery, coupons, and checkout failed because incorrect shipping fees were applied. Lower-value orders mistakenly received free shipping, while orders exceeding the threshold were charged a delivery fee.
+cause: The store was checking if the order total was less than or equal to the free shipping threshold instead of greater than or equal to it.
+what was done: The shipping calculation was updated so that free delivery is correctly granted to orders that meet or exceed the threshold.
+follow up: The issue is resolved and marked as fixed.",
+16,"title: Checkout Disruption Due to PayLantern Outage
+what happened: Customers were unable to complete checkout or cancel orders because order confirmations failed. Instead of creating an order, the website kept reloading the checkout screen.
+cause: The external payment service, PayLantern, is unavailable and timing out, which prevents the store from processing payments.
+what was done: No code was changed. The system logs were reviewed to diagnose the timeout error, and the issue was escalated for human assistance.
+follow up: A human operator has been asked to review the PayLantern outage and determine the next steps.",
+17,"title: Resolved Checkout Page Access Issue
+what happened: Shoppers who were not logged in could view the checkout page instead of being redirected to log in. This problem was detected during a failed automated checkout check.
+cause: The website code in app.py mistakenly checked if a user was logged in rather than checking if they were logged out before redirecting.
+what was done: The code in app.py was updated so that visitors who are not logged in are properly redirected to the login page.
+follow up: The issue has been marked as fixed, and no further actions are listed.",
+18,"title: Checkout Failure Due to Expired PayLantern Account
+what happened: Automated checks for checkout and order cancellation failed because order confirmations were not generated. The checkout page returned an error instead of confirming the purchases.
+cause: The external payment provider PayLantern rejected transactions because the merchant account has expired.
+what was done: The issue was diagnosed, and no code was changed. The problem was escalated to you for human review.
+follow up: Human review is required to address the expired merchant account with PayLantern.",
+19,"title: Customer Login Expiration Incident
+what happened: An automated login check failed because a logged-in user was unexpectedly signed out of the shop. The website did not display the expected user details.
+cause: A recent release set the session timer in the configuration file to three minutes. This caused user sessions to expire too quickly during normal activity.
+what was done: The system was rolled back to the prior version to resolve the problem. No code was changed.
+follow up: No follow-up actions were recorded in the system report.",
+20,"title: Checkout and Order Confirmation Errors
+what happened: Customers encountered error messages when attempting to complete a checkout or cancel an order. This prevented the order confirmation page from loading properly.
+cause: The store's ordering system saved the delivery date under the name 'arrives' instead of 'delivery'. The order display page expected 'delivery', causing the page to crash when looking for the missing information.
+what was done: A code change was made to orders.py to ensure the delivery date is saved under the expected 'delivery' name. This allows the order confirmation page to read the date and display correctly.
+follow up: The issue has been marked as fully fixed, and all related checks are now passing.",

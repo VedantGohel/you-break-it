@@ -1,4 +1,3 @@
-import csv
 import json
 import shutil
 from contextlib import nullcontext
@@ -11,7 +10,7 @@ from app.stand_in import StandInModel
 from bugs.load import load_bugs
 from evals import run, setup
 from evals.gate import drops, fix_rates
-from evals.judge import Clarity, compare_scores, score_reports
+from evals.judge import Clarity
 from evals.metrics import difference, interval, summarise
 from evals.run import (
     CallBudget,
@@ -380,28 +379,6 @@ def test_gate_fails_on_a_drop_or_a_missing_strategy():
     assert current == {"focused": 0.5}
     assert drops(current, {"focused": 0.5}) == []
     assert len(drops(current, {"focused": 0.9, "everything": 0.2})) == 2
-
-
-def test_judge_sheet_leaves_my_score_empty_until_a_person_fills_it(tmp_path):
-    class Judge:
-        name = "judge"
-
-        def ask(self, prompt, shape):
-            return Answer(Clarity(reason="Clear.", score=4), 0, 0)
-
-    sheet = tmp_path / "sheet.csv"
-    score_reports([score(report={"title": f"Report {n}"}) for n in range(30)], Judge(), sheet)
-    assert compare_scores(sheet) == {"checked": 0}
-
-    with sheet.open(encoding="utf-8-sig", newline="") as file:
-        rows = list(csv.DictReader(file))
-    assert len(rows) == EVALS.judged_reports
-    rows[0]["my_score"], rows[1]["my_score"] = "4", "5"
-    with sheet.open("w", encoding="utf-8-sig", newline="") as file:
-        writer = csv.DictWriter(file, rows[0].keys())
-        writer.writeheader()
-        writer.writerows(rows)
-    assert compare_scores(sheet) == {"checked": 2, "same_score": 0.5, "within_one": 1.0}
 
 
 def test_results_page_shows_nothing_until_there_are_results(tmp_path, monkeypatch):

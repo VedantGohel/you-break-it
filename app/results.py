@@ -6,10 +6,9 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from evals.judge import AGREEMENT
 from evals.metrics import acted_rightly, difference, summarise
 from evals.run import RESULTS_DIR, latest_scores
-from evals.scoring import BASELINE, results_file
+from evals.scoring import BASELINE, JUDGE_AGREEMENT, results_file
 
 NAMES = {
     "everything": "A. Everything",
@@ -140,9 +139,9 @@ def failures(scores: list[dict]) -> None:
 
 
 def judge_note() -> None:
-    if not AGREEMENT.exists():
+    if not JUDGE_AGREEMENT.exists():
         return
-    agreement = json.loads(AGREEMENT.read_text(encoding="utf-8"))
+    agreement = json.loads(JUDGE_AGREEMENT.read_text(encoding="utf-8"))
     if agreement["checked"]:
         st.caption(
             f"An AI judge scored the clarity of incident reports. A person checked "

@@ -26,7 +26,7 @@ from evals.scoring import BASELINE, Score, results_file, score_baseline, score_r
 from evals.setup import same_test, setup_id
 from repair.context import STRATEGIES
 from repair.model import Answer, GeminiModel, ModelError, RepairModel, TemporaryModelError
-from repair.settings import EVALS, LIMITS, MODEL
+from repair.settings import EVALS, LIMITS, MODEL, ModelSettings
 from repair.tracing import RunRecorder, connect_langfuse, cost_of
 from repair.workflow import build_workflow, new_repair
 
@@ -135,10 +135,11 @@ class CallBudget:
 class CountingModel:
     """Counts each request before it is sent and remembers if the AI was unavailable."""
 
-    def __init__(self, model: RepairModel, budget: CallBudget):
+    def __init__(self, model: RepairModel, budget: CallBudget, settings: ModelSettings = MODEL):
         self.model = model
         self.name = model.name
         self.budget = budget
+        self.settings = settings
         self.calls = 0
         self.unavailable = False
         self.seconds: list[float] = []
@@ -146,7 +147,7 @@ class CountingModel:
 
     def ask(self, prompt: str, shape: type[BaseModel]) -> Answer:
         # Two characters to a token is about double the usual count.
-        highest_cost = cost_of(len(prompt) // 2, MODEL.most_output_tokens)
+        highest_cost = self.cost(len(prompt) // 2, self.settings.most_output_tokens)
         self.budget.count_one(highest_cost)
         self.calls += 1
         started = time.monotonic()
@@ -163,13 +164,16 @@ class CountingModel:
             # With no token count, such as after a timeout, assume the highest cost.
             if error.input_tokens:
                 self.budget.give_back(
-                    highest_cost - cost_of(error.input_tokens, error.output_tokens)
+                    highest_cost - self.cost(error.input_tokens, error.output_tokens)
                 )
             raise
         finally:
             self.seconds.append(round(time.monotonic() - started, 1))
-        self.budget.give_back(highest_cost - cost_of(answer.input_tokens, answer.output_tokens))
+        self.budget.give_back(highest_cost - self.cost(answer.input_tokens, answer.output_tokens))
         return answer
+
+    def cost(self, input_tokens: int, output_tokens: int) -> float:
+        return cost_of(input_tokens, output_tokens, self.settings)
 
 
 def run_bug(bug: Bug, strategy: str, model: RepairModel, recorder: RunRecorder) -> Score:

@@ -15,7 +15,7 @@ from typing import Any
 from langfuse import Langfuse, propagate_attributes
 from langgraph.errors import GraphInterrupt
 
-from repair.settings import MODEL, PROMPT_VERSION
+from repair.settings import MODEL, PROMPT_VERSION, ModelSettings
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -45,9 +45,9 @@ class Step:
     model: str | None = None
 
 
-def cost_of(input_tokens: int, output_tokens: int) -> float:
+def cost_of(input_tokens: int, output_tokens: int, model: ModelSettings = MODEL) -> float:
     """Estimated US dollars at the paid price, even when the free tier was used."""
-    return (input_tokens * MODEL.input_price + output_tokens * MODEL.output_price) / 1_000_000
+    return (input_tokens * model.input_price + output_tokens * model.output_price) / 1_000_000
 
 
 def without_secrets(value: Any) -> str | None:
