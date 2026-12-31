@@ -249,6 +249,15 @@ def test_every_choice_has_a_saved_repair():
     assert offered == {saved.bug_id for saved in load_saved()}
 
 
+def test_one_second_is_not_plural():
+    assert [break_it.in_seconds(s) for s in (0.3, 0.9, 1.4, 17.2)] == [
+        "0 seconds",
+        "1 second",
+        "1 second",
+        "17 seconds",
+    ]
+
+
 @pytest.mark.parametrize("name", ["inside", "monitoring"])
 def test_new_server_shows_the_saved_repairs(name, monkeypatch, tmp_path):
     fresh = RepairDesk(tmp_path / "saved")

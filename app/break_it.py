@@ -198,12 +198,17 @@ def ready_panel() -> None:
     st.button("Watch a hard one", type="tertiary", on_click=begin, args=[HARD_BUG])
 
 
+def in_seconds(seconds: float) -> str:
+    whole = round(seconds)
+    return f"{whole} second" if whole == 1 else f"{whole} seconds"
+
+
 def closed_for(steps: list[dict]) -> str:
-    return f"Closed for {seconds_offline(steps):.0f} seconds"
+    return f"Closed for {in_seconds(seconds_offline(steps))}"
 
 
 def result_heading(run: dict, steps: list[dict]) -> None:
-    seconds = f"{seconds_offline(steps):.0f} seconds"
+    seconds = in_seconds(seconds_offline(steps))
     if run["outcome"] == "asked_human":
         text = "The agent changed nothing and asked for help. The notice says why."
         heading("Closed", "This one needs a person.", text)
