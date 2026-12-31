@@ -107,8 +107,12 @@ def build_requests(checks: Sequence[Check]) -> list[dict]:
     ]
 
 
-def hide_folders(text: str) -> str:
-    """Cut error traces down to shop/app.py, so no local folder names reach the AI."""
+def hide_folders(text: str, copy_dir: Path) -> str:
+    """Cut paths down to names such as shop/app.py, so no local folder reaches the AI."""
+    folder = str(copy_dir.resolve())
+    # Each time an error message is quoted, its backslashes are doubled again.
+    for slashes in (4, 2, 1):
+        text = text.replace(folder.replace("\\", "\\" * slashes), "")
     return LOCAL_PATH.sub(r"File \1\2/", text)
 
 
@@ -123,10 +127,14 @@ def run_checks(
         try:
             pages = send_requests(copy_dir, data_dir, requests)
         except ShopDown as error:
-            problem = f"Shop down: {hide_folders(str(error))}"
+            problem = f"Shop down: {hide_folders(str(error), copy_dir)}"
             return [CheckResult(check.name, False, problem) for check in checks], ""
         log_file = data_dir / "shop.log"
-        log = hide_folders(log_file.read_text(encoding="utf-8")) if log_file.exists() else ""
+        log = (
+            hide_folders(log_file.read_text(encoding="utf-8"), copy_dir)
+            if log_file.exists()
+            else ""
+        )
 
     results = []
     start = 0

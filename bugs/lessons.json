@@ -1,0 +1,106 @@
+[
+  {
+    "bug_id": "dev-01",
+    "failed_checks": [
+      "browse",
+      "product_pages",
+      "cart_total",
+      "free_delivery",
+      "coupon",
+      "coupon_last_day",
+      "checkout"
+    ],
+    "error": "",
+    "lesson": "format_money divides paise by 10,000,000 instead of 100, so every price rounds down to zero. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-02",
+    "failed_checks": [
+      "checkout",
+      "cancel_order"
+    ],
+    "error": "KeyError",
+    "lesson": "place_order reads user['mail'], but the user record calls it 'email', so every checkout crashes. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-03",
+    "failed_checks": [
+      "expired_coupon"
+    ],
+    "error": "",
+    "lesson": "coupon_problem compares only the month, so a coupon from November last year still works in March. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-04",
+    "failed_checks": [
+      "log_in",
+      "checkout",
+      "cancel_order"
+    ],
+    "error": "",
+    "lesson": "log_in refuses a matching password and accepts a wrong one because a 'not' is missing. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-05",
+    "failed_checks": [
+      "cart_total",
+      "change_cart",
+      "free_delivery",
+      "coupon",
+      "coupon_last_day",
+      "stock_limit",
+      "checkout",
+      "cancel_order"
+    ],
+    "error": "",
+    "lesson": "Store fills the stock table with 0 instead of each product's opening stock. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-06",
+    "failed_checks": [
+      "browse",
+      "search",
+      "log_in"
+    ],
+    "error": "jinja2.exceptions.UndefinedError",
+    "lesson": "products.html uses product.cost, but products have a price field. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-07",
+    "failed_checks": [
+      "free_delivery",
+      "checkout"
+    ],
+    "error": "",
+    "lesson": "shipping_for multiplies a limit that is already in paise by 100, so no order reaches free delivery. Fixed by correcting that line."
+  },
+  {
+    "bug_id": "dev-08",
+    "failed_checks": [
+      "checkout",
+      "cancel_order"
+    ],
+    "error": "",
+    "lesson": "The payment provider is down. No code or setting in the shop is wrong. The agent asked a person, because no code or setting was wrong."
+  },
+  {
+    "bug_id": "dev-09",
+    "failed_checks": [
+      "cart_total",
+      "free_delivery",
+      "coupon",
+      "checkout"
+    ],
+    "error": "",
+    "lesson": "The settings release raised tax_percent from 5 to 50. Fixed by undoing the settings release."
+  },
+  {
+    "bug_id": "dev-10",
+    "failed_checks": [
+      "product_pages",
+      "cancel_order"
+    ],
+    "error": "AttributeError",
+    "lesson": "care_note calls strip() on products that have no care note. Fixed by correcting that line."
+  }
+]

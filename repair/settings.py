@@ -29,3 +29,4 @@ _values = tomllib.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
 MODEL = ModelSettings(**_values["model"])
 LIMITS = Limits(**_values["limits"])
 PROMPT_VERSION = _values["prompts"]["version"]
+BUDGETS: dict[str, dict[str, int]] = _values["budgets"]

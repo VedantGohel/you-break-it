@@ -1,11 +1,10 @@
-import json
-
 from langchain_core.tools import BaseTool, tool
 from pydantic import ValidationError
 
 from checks.health import HEALTH_CHECKS
 from checks.runner import CheckResult, run_checks
 from repair.answers import ToolRequest
+from repair.log_lines import read_entries, without_repeats
 from repair.safety import source_files
 from repair.settings import LIMITS
 from repair.shop_copy import ShopCopy
@@ -34,16 +33,12 @@ def build_tools(copy: ShopCopy) -> dict[str, BaseTool]:
     @tool
     def read_logs(request_id: str = "") -> str:
         """Show warnings and errors, or every line for one request ID."""
-        if not copy.log_file.exists():
-            return "The log is empty."
-        lines = copy.log_file.read_text(encoding="utf-8").splitlines()
-        entries = [json.loads(line) for line in lines]
         wanted = [
             entry
-            for entry in entries
+            for entry in read_entries(copy)
             if (entry["request_id"] == request_id if request_id else entry["level"] != "INFO")
         ]
-        return "\n".join(json.dumps(entry, ensure_ascii=False) for entry in wanted) or "No lines."
+        return without_repeats(wanted) or "No lines."
 
     @tool
     def list_files() -> str:

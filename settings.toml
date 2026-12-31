@@ -18,3 +18,20 @@ lowest_confidence = 0.4
 
 [prompts]
 version = "v1"
+
+# Estimated tokens allowed for each section of the context. "focused_memory" uses the
+# focused budgets plus the one for lessons.
+[budgets.everything]
+failed_checks = 1000
+source_code = 20000
+logs = 20000
+releases = 300
+
+[budgets.focused]
+failed_checks = 1000
+error_trace = 1200
+logs = 1500
+named_files = 4000
+releases = 100
+file_list = 200
+lessons = 500

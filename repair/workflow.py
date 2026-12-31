@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from checks.health import HEALTH_CHECKS
 from checks.runner import CheckResult, run_checks
 from repair.answers import CodeFix, Diagnosis, IncidentReport
-from repair.context import build_context
+from repair.context import STRATEGIES, Problem, as_text
 from repair.edits import Edit
 from repair.model import ModelError, RepairModel
 from repair.prompts.load import fill_prompt
@@ -33,7 +33,9 @@ class RepairState(TypedDict, total=False):
     copy_folder: str
     incident: dict
     failed: list[dict]
-    context: str
+    strategy: str
+    bug_id: str
+    context: list[dict]
     diagnosis: dict
     findings: list[str]
     fix: dict | None
@@ -54,8 +56,10 @@ class RepairState(TypedDict, total=False):
 Node = Callable[[RepairState], RepairState]
 
 
-def new_repair(copy: ShopCopy) -> RepairState:
+def new_repair(copy: ShopCopy, strategy: str, bug_id: str = "") -> RepairState:
     return RepairState(
+        strategy=strategy,
+        bug_id=bug_id,
         copy_folder=str(copy.folder),
         findings=[],
         fix=None,
@@ -122,9 +126,10 @@ def open_incident(state: RepairState) -> RepairState:
     return {"incident": incident}
 
 
-def select_context(state: RepairState) -> RepairState:
+def build_context(state: RepairState) -> RepairState:
     failed = [CheckResult(**result) for result in state["failed"]]
-    return {"context": build_context(shop_copy(state), failed)}
+    problem = Problem(shop_copy(state), failed, state["bug_id"])
+    return {"context": [asdict(part) for part in STRATEGIES[state["strategy"]](problem)]}
 
 
 def investigate(state: RepairState) -> RepairState:
@@ -270,7 +275,7 @@ def ai_nodes(model: RepairModel) -> dict[str, Node]:
             "diagnose",
             tools="\n".join(f"- {tool.name}: {tool.description}" for tool in tools),
             investigations_left=LIMITS.investigations - state["investigations"],
-            context=state["context"],
+            context=as_text(state["context"]),
             findings=as_lines(state["findings"]),
             earlier_attempts=as_lines(state["earlier_attempts"]),
         )
@@ -284,7 +289,7 @@ def ai_nodes(model: RepairModel) -> dict[str, Node]:
             "write_fix",
             edits_per_fix=LIMITS.edits_per_fix,
             cause=state["diagnosis"]["cause"],
-            context=state["context"],
+            context=as_text(state["context"]),
             cause_file=cause_file,
             source=(copy.shop_dir / cause_file).read_text("utf-8")
             if known
@@ -335,7 +340,7 @@ def build_workflow(model: RepairModel, checkpointer: BaseCheckpointSaver) -> Com
     nodes = {
         "monitor": monitor,
         "open_incident": open_incident,
-        "build_context": select_context,
+        "build_context": build_context,
         "investigate": investigate,
         "decide": decide,
         "check_fix": check_fix,
