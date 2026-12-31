@@ -22,17 +22,18 @@ from pydantic import BaseModel
 from app.stand_in import StandInModel
 from bugs.load import Bug, break_shop, load_bugs
 from evals.scoring import BASELINE, Score, results_file, score_baseline, score_repair
+from evals.setup import setup_id
 from repair.context import STRATEGIES
-from repair.model import Answer, GeminiModel, RepairModel, TemporaryModelError
-from repair.settings import EVALS, LIMITS
-from repair.tracing import RunRecorder, connect_langfuse
+from repair.model import Answer, GeminiModel, ModelError, RepairModel, TemporaryModelError
+from repair.settings import EVALS, LIMITS, MODEL
+from repair.tracing import RunRecorder, connect_langfuse, cost_of
 from repair.workflow import build_workflow, new_repair
 
 RESULTS_DIR = Path(__file__).with_name("results")
 TRACES_DIR = Path(__file__).parents[1] / "var" / "evals"
 
 
-APPROVED_HELP = "most real AI calls allowed in total, counting every earlier run"
+APPROVED_HELP = "the most allowed in total for real AI calls, counting every earlier run"
 # The daily quota starts again at midnight Pacific time.
 QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
 
@@ -42,40 +43,89 @@ class Paused(Exception):
 
 
 class CallBudget:
-    """Counts every real request in a file, so a restart can't go past the approved total."""
+    """Counts every real request in a file, so a restart can't go past the approved total.
 
-    calls_per_day = EVALS.calls_per_day
+    It also spaces requests out to respect the minute limit, and remembers how long it waited.
+    """
 
-    def __init__(self, file: Path, approved_calls: int, sleep: Callable[[float], None]):
+    def __init__(
+        self,
+        file: Path,
+        approved_calls: int,
+        approved_dollars: float,
+        per_minute: int,
+        per_day: int,
+        sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], float] = time.time,
+    ):
         self.file = file
         self.approved_calls = approved_calls
+        self.approved_dollars = approved_dollars
+        self.per_minute = per_minute
+        self.per_day = per_day
         self.sleep = sleep
+        self.now = now
+        self.waited = 0.0
 
     def used(self) -> tuple[int, int]:
         """Requests sent today, and in total."""
-        if not self.file.exists():
-            return 0, 0
-        saved = json.loads(self.file.read_text(encoding="utf-8"))
-        today = str(datetime.now(QUOTA_ZONE).date())
-        return saved["today"] if saved["day"] == today else 0, saved["total"]
+        saved = self.read()
+        return saved["today"] if saved["day"] == self.today() else 0, saved["total"]
 
-    def check_room(self, calls: int) -> None:
-        """Only start work if the largest number of requests it could send still fits."""
+    def today(self) -> str:
+        return str(datetime.fromtimestamp(self.now(), QUOTA_ZONE).date())
+
+    def read(self) -> dict:
+        if not self.file.exists():
+            return {"day": "", "today": 0, "total": 0, "dollars": 0.0, "last_minute": []}
+        return json.loads(self.file.read_text(encoding="utf-8"))
+
+    def check_room(self, calls: int, dollars: float = 0.0) -> None:
+        """Only start work if the requests and dollars it may need still fit."""
+        self.check_dollars(dollars)
         today, total = self.used()
         if total + calls > self.approved_calls:
             raise Paused(f"{total} of the {self.approved_calls} approved AI calls are used.")
-        if today + calls > self.calls_per_day:
+        if today + calls > self.per_day:
             raise Paused("Today's AI calls are used up.")
 
-    def count_one(self) -> None:
+    def check_dollars(self, more: float) -> None:
+        spent = self.read()["dollars"]
+        if spent + more > self.approved_dollars:
+            raise Paused(f"${spent:.2f} of the ${self.approved_dollars:.2f} approved is used.")
+
+    def count_one(self, highest_cost: float) -> None:
+        """Wait for a free place in the last minute, then count a request about to be sent.
+
+        Its highest possible cost is set aside first, so the approved dollars can't be passed.
+        """
+        self.check_dollars(highest_cost)
+        recent = [sent for sent in self.read()["last_minute"] if sent > self.now() - 60]
+        if len(recent) >= self.per_minute:
+            self.wait(recent[-self.per_minute] + 60 - self.now())
         today, total = self.used()
-        day = str(datetime.now(QUOTA_ZONE).date())
-        saved = {"day": day, "today": today + 1, "total": total + 1}
+        saved = {
+            "day": self.today(),
+            "today": today + 1,
+            "total": total + 1,
+            "dollars": self.read()["dollars"] + highest_cost,
+            "last_minute": [*recent, self.now()],
+        }
         self.file.write_text(json.dumps(saved), encoding="utf-8")
 
-    def wait_after(self, calls: int) -> None:
-        """Waiting between runs, not inside them, keeps the wait out of the repair time."""
-        self.sleep(60 * calls / EVALS.calls_per_minute)
+    def give_back(self, dollars: float) -> None:
+        """Return the part of the money set aside that a request turned out not to need."""
+        saved = self.read()
+        saved["dollars"] -= dollars
+        self.file.write_text(json.dumps(saved), encoding="utf-8")
+
+    def wait(self, seconds: float) -> None:
+        self.sleep(seconds)
+        self.waited += seconds
+
+    def working_clock(self) -> float:
+        """A clock that stands still while waiting, so pacing never uses up a repair's time."""
+        return time.monotonic() - self.waited
 
 
 class CountingModel:
@@ -89,13 +139,22 @@ class CountingModel:
         self.unavailable = False
 
     def ask(self, prompt: str, shape: type[BaseModel]) -> Answer:
+        # Two characters to a token is about double the usual count.
+        highest_cost = cost_of(len(prompt) // 2, MODEL.most_output_tokens)
+        self.budget.count_one(highest_cost)
         self.calls += 1
-        self.budget.count_one()
         try:
-            return self.model.ask(prompt, shape)
-        except TemporaryModelError:
-            self.unavailable = True
+            answer = self.model.ask(prompt, shape)
+        except ModelError as error:
+            self.unavailable = isinstance(error, TemporaryModelError)
+            # With no token count, such as after a timeout, assume the highest cost.
+            if error.input_tokens:
+                self.budget.give_back(
+                    highest_cost - cost_of(error.input_tokens, error.output_tokens)
+                )
             raise
+        self.budget.give_back(highest_cost - cost_of(answer.input_tokens, answer.output_tokens))
+        return answer
 
 
 def run_bug(bug: Bug, strategy: str, model: RepairModel, recorder: RunRecorder) -> Score:
@@ -112,8 +171,9 @@ def run_bug(bug: Bug, strategy: str, model: RepairModel, recorder: RunRecorder) 
         return score_repair(bug, copy, state, recorder.run(state["run_id"]))
 
 
-def finished_pairs(file: Path) -> set[tuple[str, str]]:
-    return {(score["bug_id"], score["strategy"]) for score in read_scores(file)}
+def finished_pairs(file: Path, setup: str) -> set[tuple[str, str]]:
+    """Only runs of this exact setup count as finished."""
+    return {(s["bug_id"], s["strategy"]) for s in read_scores(file) if s["setup"] == setup}
 
 
 def read_scores(file: Path) -> list[dict]:
@@ -122,25 +182,35 @@ def read_scores(file: Path) -> list[dict]:
     return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
 
 
-def save_score(file: Path, score: Score) -> None:
+def latest_scores(file: Path) -> list[dict]:
+    """The scores of the newest setup only, so results from two versions are never mixed."""
+    scores = read_scores(file)
+    return [score for score in scores if score["setup"] == scores[-1]["setup"]]
+
+
+def save_score(file: Path, score: Score, setup: str) -> None:
     with file.open("a", encoding="utf-8", newline="\n") as results:
-        results.write(json.dumps(asdict(score), ensure_ascii=False) + "\n")
+        results.write(json.dumps({"setup": setup, **asdict(score)}, ensure_ascii=False) + "\n")
 
 
 def run_with_retries(
-    bug: Bug, strategy: str, make_model: Callable[[Bug], RepairModel], recorder, budget: CallBudget
+    bug: Bug,
+    strategy: str,
+    make_model: Callable[[Bug], RepairModel],
+    recorder: RunRecorder,
+    budget: CallBudget,
+    likely_cost: float = 0.0,
 ) -> Score:
     """Throw away a run that the AI service interrupted, so an outage isn't scored as a failure."""
     if strategy == BASELINE:
         return run_bug(bug, strategy, None, recorder)
     for _ in range(EVALS.tries_when_unavailable):
-        budget.check_room(LIMITS.ai_calls)
+        budget.check_room(LIMITS.ai_calls, likely_cost)
         model = CountingModel(make_model(bug), budget)
         score = run_bug(bug, strategy, model, recorder)
-        budget.wait_after(model.calls)
         if not model.unavailable:
             return score
-        budget.sleep(EVALS.wait_when_unavailable)
+        budget.wait(EVALS.wait_when_unavailable)
     raise Paused("The AI service is unavailable or its quota is used up.")
 
 
@@ -151,12 +221,17 @@ def run_all(
     recorder: RunRecorder,
     file: Path,
     budget: CallBudget,
+    setup: str,
 ) -> None:
-    done = finished_pairs(file)
+    done = finished_pairs(file, setup)
     waiting = [(bug, name) for bug in bugs for name in strategies if (bug.id, name) not in done]
     for number, (bug, strategy) in enumerate(waiting, start=1):
-        score = run_with_retries(bug, strategy, make_model, recorder, budget)
-        save_score(file, score)
+        # Expect the next repair to cost as much as this strategy's dearest one so far.
+        dearest = max(
+            (s["cost"] for s in read_scores(file) if s["strategy"] == strategy), default=0
+        )
+        score = run_with_retries(bug, strategy, make_model, recorder, budget, dearest)
+        save_score(file, score, setup)
         if score.run_id:
             recorder.add_score(score.run_id, "true_fix", float(score.true_fix))
             recorder.add_score(score.run_id, "right_cause", float(score.right_cause))
@@ -171,8 +246,23 @@ def chosen_bugs(split: str, names: list[str] | None) -> list[Bug]:
     return [bug for bug in bugs if names is None or bug.id in names]
 
 
-def real_budget(approved_calls: int) -> CallBudget:
-    return CallBudget(TRACES_DIR / "gemini-calls.json", approved_calls, time.sleep)
+def real_budget(approved_calls: int, approved_dollars: float) -> CallBudget:
+    TRACES_DIR.mkdir(parents=True, exist_ok=True)
+    file = TRACES_DIR / "gemini-calls.json"
+    return CallBudget(
+        file, approved_calls, approved_dollars, EVALS.calls_per_minute, EVALS.calls_per_day
+    )
+
+
+def stand_in_budget() -> CallBudget:
+    TRACES_DIR.mkdir(parents=True, exist_ok=True)
+    return CallBudget(TRACES_DIR / "stand-in-calls.json", *[sys.maxsize] * 4)
+
+
+def refuse_second_test_run(file: Path, setup: str) -> None:
+    """The frozen test set is run once, so a changed agent may not add results to it."""
+    if any(score["setup"] != setup for score in read_scores(file)):
+        sys.exit("The agent changed since the test run began. The test set is run only once.")
 
 
 def read_arguments() -> argparse.Namespace:
@@ -182,36 +272,32 @@ def read_arguments() -> argparse.Namespace:
     parser.add_argument("--strategies", nargs="+", default=[*STRATEGIES, BASELINE])
     parser.add_argument("--bugs", nargs="+", metavar="ID", help="only these bugs")
     parser.add_argument("--approved-calls", type=int, default=0, help=APPROVED_HELP)
+    parser.add_argument("--approved-dollars", type=float, default=0.0, help=APPROVED_HELP)
     return parser.parse_args()
 
 
 def main() -> None:
     chosen = read_arguments()
-    TRACES_DIR.mkdir(parents=True, exist_ok=True)
+    bugs = chosen_bugs(chosen.split, chosen.bugs)
+    setup = setup_id(chosen.split)
     real = chosen.model == "gemini"
-    recorder = RunRecorder(TRACES_DIR / f"{chosen.model}.db", connect_langfuse() if real else None)
+    budget = (
+        real_budget(chosen.approved_calls, chosen.approved_dollars) if real else stand_in_budget()
+    )
+    langfuse = connect_langfuse() if real else None
+    recorder = RunRecorder(TRACES_DIR / f"{chosen.model}.db", langfuse, budget.working_clock)
     make_model = (lambda bug: GeminiModel()) if real else StandInModel
-    if real:
-        budget = real_budget(chosen.approved_calls)
-    else:
-        budget = CallBudget(TRACES_DIR / "stand-in-calls.json", sys.maxsize, lambda seconds: None)
-        budget.calls_per_day = sys.maxsize
     file = results_file(RESULTS_DIR if real else TRACES_DIR, chosen.model, chosen.split)
+    if real and chosen.split == "test":
+        refuse_second_test_run(file, setup)
     try:
-        run_all(
-            chosen_bugs(chosen.split, chosen.bugs),
-            chosen.strategies,
-            make_model,
-            recorder,
-            file,
-            budget,
-        )
+        run_all(bugs, chosen.strategies, make_model, recorder, file, budget, setup)
     except Paused as reason:
         # A failing exit code, so the quality gate never judges half a set of results.
         sys.exit(f"Paused: {reason} Finished runs are saved in {file}.")
     finally:
-        if recorder.langfuse:
-            recorder.langfuse.flush()
+        if langfuse:
+            langfuse.flush()
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -72,7 +72,14 @@ def now() -> str:
 
 
 class RunRecorder:
-    def __init__(self, database: Path, langfuse: Langfuse | None = None):
+    def __init__(
+        self,
+        database: Path,
+        langfuse: Langfuse | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        # The evals pass a clock that stops while they wait for the AI's minute limit.
+        self.clock = clock
         self.database = database
         self.langfuse = langfuse
         with closing(self.connect()) as db:
@@ -87,7 +94,7 @@ class RunRecorder:
     def step(self, run_id: str, kind: str, name: str) -> Iterator[Step]:
         """Time one step and save it, even if it fails."""
         step = Step()
-        clock = time.monotonic()
+        started = self.clock()
         step_id = self.open_step(run_id, kind, name)
         paused = None
         with self.langfuse_step(run_id, kind, name) as observation:
@@ -99,7 +106,7 @@ class RunRecorder:
                 self.write("DELETE FROM steps WHERE id = :id", {"id": step_id})
             finally:
                 if paused is None:
-                    self.close_step(step_id, time.monotonic() - clock, step)
+                    self.close_step(step_id, self.clock() - started, step)
                     if observation:
                         self.describe(observation, kind, step)
         if paused:

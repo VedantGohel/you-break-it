@@ -8,7 +8,7 @@ import streamlit as st
 
 from evals.judge import AGREEMENT
 from evals.metrics import acted_rightly, difference, summarise
-from evals.run import RESULTS_DIR, read_scores
+from evals.run import RESULTS_DIR, latest_scores
 from evals.scoring import BASELINE, results_file
 
 NAMES = {
@@ -116,7 +116,7 @@ def judge_note() -> None:
 def page() -> None:
     st.title("Results")
     st.write("How much does careful context improve an AI repair agent?")
-    scores = read_scores(results_file(RESULTS_DIR, "gemini", "test"))
+    scores = latest_scores(results_file(RESULTS_DIR, "gemini", "test"))
     if not scores:
         st.info("The evals have not been run yet, so there are no numbers to show.")
         return

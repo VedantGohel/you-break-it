@@ -16,6 +16,12 @@ GEMINI_ERRORS = (APIError, ChatGoogleGenerativeAIError, LangChainException, http
 class ModelError(Exception):
     """The AI could not be reached or did not answer in the shape we asked for."""
 
+    def __init__(self, message: str, input_tokens: int = 0, output_tokens: int = 0):
+        super().__init__(message)
+        # An unusable answer still has to be paid for.
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+
 
 class TemporaryModelError(ModelError):
     """The AI service is busy, down or out of quota. Asking again later may work."""
@@ -42,7 +48,10 @@ class GeminiModel:
     def __init__(self) -> None:
         # max_retries counts tries, so 1 means a question is never sent twice.
         self.chat = ChatGoogleGenerativeAI(
-            model=MODEL.name, timeout=MODEL.timeout_seconds, max_retries=1
+            model=MODEL.name,
+            timeout=MODEL.timeout_seconds,
+            max_output_tokens=MODEL.most_output_tokens,
+            max_retries=1,
         )
 
     def ask(self, prompt: str, shape: type[BaseModel]) -> Answer:
@@ -52,10 +61,11 @@ class GeminiModel:
         except GEMINI_ERRORS as error:
             kind = TemporaryModelError if is_temporary(error) else ModelError
             raise kind(f"The AI call failed: {type(error).__name__}") from error
-        if reply["parsed"] is None:
-            raise ModelError("The AI's answer did not match the expected shape.")
         usage = reply["raw"].usage_metadata or {}
-        return Answer(reply["parsed"], usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        if reply["parsed"] is None:
+            raise ModelError("The AI's answer did not match the expected shape.", *tokens)
+        return Answer(reply["parsed"], *tokens)
 
 
 def is_temporary(error: BaseException | None) -> bool:

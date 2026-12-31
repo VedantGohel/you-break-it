@@ -9,6 +9,7 @@ SETTINGS_FILE = Path(__file__).parents[1] / "settings.toml"
 class ModelSettings:
     name: str
     timeout_seconds: int
+    most_output_tokens: int
     input_price: float
     output_price: float
 

@@ -1,6 +1,5 @@
 """The repair workflow as a LangGraph graph."""
 
-import time
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict
@@ -84,7 +83,7 @@ def recorded(name: str, node: Node, recorder: RunRecorder, model: str) -> Node:
     """Record the step. Count working time only, so waiting for approval is free."""
 
     def run(state: RepairState) -> RepairState:
-        started = time.monotonic()
+        started = recorder.clock()
         try:
             with recorder.step(state["run_id"], "node", name) as step:
                 update = node(state)
@@ -92,7 +91,7 @@ def recorded(name: str, node: Node, recorder: RunRecorder, model: str) -> Node:
         except GraphInterrupt:
             recorder.save_run(state, "waiting", model)
             raise
-        used = state["seconds_used"] + time.monotonic() - started
+        used = state["seconds_used"] + recorder.clock() - started
         update = {**update, "seconds_used": used}
         finished = name == "write_report" or update.get("outcome") == "healthy"
         recorder.save_run({**state, **update}, "finished" if finished else "running", model)
@@ -271,15 +270,17 @@ def ask_model(
             answer = model.ask(prompt, shape)
         except ModelError as error:
             step.error = str(error)
-            return {"ai_calls": calls, "stopped_because": str(error)}
-        step.output = answer.value.model_dump()
-        step.input_tokens = answer.input_tokens
-        step.output_tokens = answer.output_tokens
+            step.input_tokens, step.output_tokens = error.input_tokens, error.output_tokens
+            result = {"stopped_because": str(error)}
+        else:
+            step.output = answer.value.model_dump()
+            step.input_tokens, step.output_tokens = answer.input_tokens, answer.output_tokens
+            result = {field: answer.value.model_dump()}
     return {
-        field: answer.value.model_dump(),
+        **result,
         "ai_calls": calls,
-        "input_tokens": state["input_tokens"] + answer.input_tokens,
-        "output_tokens": state["output_tokens"] + answer.output_tokens,
+        "input_tokens": state["input_tokens"] + step.input_tokens,
+        "output_tokens": state["output_tokens"] + step.output_tokens,
     }
 
 

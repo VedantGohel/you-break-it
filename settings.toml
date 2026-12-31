@@ -1,6 +1,8 @@
 [model]
 name = "gemini-3.8-flash"
 timeout_seconds = 40
+# Includes thinking. It also caps what one answer can cost.
+most_output_tokens = 16000
 # US dollars per million tokens, from 1 January 2027.
 input_price = 1.50
 output_price = 7.50
@@ -56,8 +58,8 @@ repairs_per_day = 40
 visit_hours = 2
 
 [evals]
-# Set these to the limits shown for the project in Google AI Studio.
-calls_per_minute = 10
+# Below the project's own limits of 1,000 a minute and 10,000 a day.
+calls_per_minute = 60
 calls_per_day = 250
 tries_when_unavailable = 3
 wait_when_unavailable = 60

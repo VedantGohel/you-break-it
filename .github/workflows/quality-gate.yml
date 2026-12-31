@@ -3,6 +3,10 @@ name: Quality gate
 # Started by hand, because it makes real AI calls.
 on:
   workflow_dispatch:
+    inputs:
+      dollars:
+        description: The most this run may spend on AI calls, in US dollars
+        required: true
 
 permissions:
   contents: read
@@ -18,8 +22,9 @@ jobs:
       - name: Forget the saved development results, so every bug runs again
         run: rm -f evals/results/gemini-dev.jsonl
       - name: Run the development bugs with Gemini
-        run: uv run python -m evals.run --split dev --model gemini --approved-calls 240
+        run: uv run python -m evals.run --split dev --model gemini --approved-calls 240 --approved-dollars "$DOLLARS"
         env:
+          DOLLARS: ${{ inputs.dollars }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       - name: Compare with the saved baseline
         run: uv run python -m evals.gate

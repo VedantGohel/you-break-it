@@ -1,19 +1,31 @@
 import csv
 import json
+import shutil
+from contextlib import nullcontext
 
 import pytest
 
 from app import results
 from app.stand_in import StandInModel
 from bugs.load import load_bugs
+from evals import setup
 from evals.gate import drops, fix_rates
 from evals.judge import Clarity, compare_scores, score_reports
 from evals.metrics import difference, interval, summarise
-from evals.run import CallBudget, Paused, read_scores, run_all, run_bug
+from evals.run import (
+    CallBudget,
+    CountingModel,
+    Paused,
+    latest_scores,
+    read_scores,
+    refuse_second_test_run,
+    run_all,
+    run_bug,
+)
 from evals.scoring import BASELINE
-from repair.model import Answer, TemporaryModelError
-from repair.settings import EVALS, LIMITS
-from repair.tracing import RunRecorder
+from repair.model import Answer, ModelError, TemporaryModelError
+from repair.settings import EVALS, LIMITS, MODEL
+from repair.tracing import RunRecorder, cost_of
 from tests.scripted_model import ScriptedModel, diagnosis, fix
 
 BUGS = {bug.id: bug for bug in load_bugs("dev")}
@@ -24,12 +36,14 @@ def recorder(tmp_path) -> RunRecorder:
     return RunRecorder(tmp_path / "traces.db")
 
 
-def budget(tmp_path, approved: int = 1000) -> CallBudget:
-    return CallBudget(tmp_path / "calls.json", approved, sleep=lambda seconds: None)
+def budget(tmp_path, approved: int = 1000, dollars: float = 1000) -> CallBudget:
+    file = tmp_path / "calls.json"
+    return CallBudget(file, approved, dollars, 1000, 250, sleep=lambda seconds: None)
 
 
 def score(strategy: str = "focused", **values) -> dict:
     usual = {
+        "setup": "one",
         "bug_id": "bug",
         "bug_type": "price maths",
         "strategy": strategy,
@@ -97,9 +111,9 @@ def test_stopped_evals_carry_on_without_repeating_runs(recorder, tmp_path):
     bugs = [BUGS["dev-01"], BUGS["dev-08"]]
     small = budget(tmp_path, approved=LIMITS.ai_calls)
     with pytest.raises(Paused, match="approved"):
-        run_all(bugs, ["focused"], make_model, recorder, file, small)
+        run_all(bugs, ["focused"], make_model, recorder, file, small, "setup")
     assert asked == ["dev-01"]
-    run_all(bugs, ["focused"], make_model, recorder, file, budget(tmp_path))
+    run_all(bugs, ["focused"], make_model, recorder, file, budget(tmp_path), "setup")
     assert asked == ["dev-01", "dev-08"]
     assert [row["bug_id"] for row in read_scores(file)] == ["dev-01", "dev-08"]
 
@@ -116,12 +130,13 @@ def test_no_call_is_made_beyond_the_approved_number(recorder, tmp_path):
             recorder,
             tmp_path / "scores.jsonl",
             budget(tmp_path, approved=0),
+            "setup",
         )
 
 
 def test_daily_limit_is_remembered_between_runs(tmp_path):
-    for _ in range(EVALS.calls_per_day):
-        budget(tmp_path).count_one()
+    for _ in range(250):
+        budget(tmp_path).count_one(0.0)
     with pytest.raises(Paused, match="Today"):
         budget(tmp_path).check_room(1)
 
@@ -136,12 +151,119 @@ def test_approved_total_survives_a_restart_and_counts_failed_calls(recorder, tmp
             recorder,
             tmp_path / "scores.jsonl",
             budget(tmp_path),
+            "setup",
         )
     _, total = budget(tmp_path).used()
     assert total == 2 * EVALS.tries_when_unavailable
     budget(tmp_path, approved=total + 1).check_room(1)
     with pytest.raises(Paused, match="approved"):
         budget(tmp_path, approved=total + 1).check_room(2)
+
+
+def test_minute_limit_pauses_inside_a_repair_without_using_its_time(tmp_path):
+    clock = [1000.0]
+    sent = []
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    paced = CallBudget(tmp_path / "calls.json", 1000, 1000, 3, 1000, sleep, lambda: clock[0])
+    recorder = RunRecorder(tmp_path / "traces.db", clock=lambda: clock[0] - paced.waited)
+    bug = BUGS["dev-01"]
+
+    class TimedModel(StandInModel):
+        def ask(self, prompt, shape):
+            sent.append(clock[0])
+            clock[0] += 1
+            return super().ask(prompt, shape)
+
+    result = run_bug(bug, "focused", CountingModel(TimedModel(bug), paced), recorder)
+    assert result.true_fix
+    assert len(sent) == 4
+    assert sent[3] - sent[0] >= 60
+    assert result.seconds == pytest.approx(4)
+
+
+class PricedModel:
+    """Every answer has the same token count, or is a failure."""
+
+    name = "priced"
+
+    def __init__(self, reply: Answer | ModelError):
+        self.reply = reply
+
+    def ask(self, prompt, shape):
+        if isinstance(self.reply, ModelError):
+            raise self.reply
+        return self.reply
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (Answer(None, 1000, 200), 0.003),
+        (ModelError("The answer had the wrong shape.", 1000, 200), 0.003),
+        (TemporaryModelError("The AI call failed: timeout"), cost_of(50, 16000)),
+    ],
+    ids=["answer", "unusable answer", "timeout"],
+)
+def test_every_request_is_paid_for(tmp_path, reply, expected):
+    model = CountingModel(PricedModel(reply), budget(tmp_path))
+    with nullcontext() if isinstance(reply, Answer) else pytest.raises(ModelError):
+        model.ask("x" * 100, Clarity)
+    assert budget(tmp_path).read()["dollars"] == pytest.approx(expected)
+
+
+def test_no_request_can_go_past_the_approved_dollars(tmp_path):
+    small = budget(tmp_path, dollars=0.5)
+    longest = PricedModel(Answer(None, 50, MODEL.most_output_tokens))
+    model = CountingModel(longest, small)
+    with pytest.raises(Paused, match="approved"):
+        for _ in range(100):
+            model.ask("x" * 100, Clarity)
+    assert model.calls == 4
+    assert small.read()["dollars"] <= 0.5
+
+
+def test_minute_limit_is_remembered_after_a_restart(tmp_path):
+    waits = []
+
+    def paced() -> CallBudget:
+        return CallBudget(tmp_path / "calls.json", 9, 9, 1, 9, waits.append, lambda: 1000.0)
+
+    paced().count_one(0.0)
+    paced().count_one(0.0)
+    assert waits == [60]
+
+
+def test_changed_setup_runs_again_and_never_mixes_results(recorder, tmp_path):
+    file = tmp_path / "scores.jsonl"
+    for setup_name in ("old", "new", "new"):
+        run_all(
+            [BUGS["dev-08"]],
+            ["focused"],
+            StandInModel,
+            recorder,
+            file,
+            budget(tmp_path),
+            setup_name,
+        )
+    assert [row["setup"] for row in read_scores(file)] == ["old", "new"]
+    assert [row["setup"] for row in latest_scores(file)] == ["new"]
+    with pytest.raises(SystemExit, match="only once"):
+        refuse_second_test_run(file, "newer")
+
+
+def test_setup_changes_with_a_prompt_but_not_with_the_shops_colours(tmp_path, monkeypatch):
+    for folder in ("repair", "checks", "shop", "bugs"):
+        shutil.copytree(setup.ROOT / folder, tmp_path / folder)
+    monkeypatch.setattr(setup, "ROOT", tmp_path)
+    before = setup.setup_id("dev")
+    (tmp_path / "shop" / "static" / "shop.css").write_text("", encoding="utf-8")
+    assert setup.setup_id("dev") == before
+    prompt = tmp_path / "repair" / "prompts" / "diagnose_v1.md"
+    prompt.write_text("Something else", encoding="utf-8")
+    assert setup.setup_id("dev") != before
 
 
 def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path):
@@ -155,6 +277,7 @@ def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path):
         recorder,
         file,
         budget(tmp_path),
+        "setup",
     )
     assert [row["outcome"] for row in read_scores(file)] == ["fixed"]
 

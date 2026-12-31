@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from evals.metrics import summarise
-from evals.run import RESULTS_DIR, read_scores
+from evals.run import RESULTS_DIR, latest_scores
 from evals.scoring import results_file
 from repair.settings import EVALS
 
@@ -38,7 +38,7 @@ def main(baseline_file: Path = BASELINE_FILE) -> None:
     parser = argparse.ArgumentParser(description="The quality gate.")
     parser.add_argument("--save", action="store_true")
     save = parser.parse_args().save
-    current = fix_rates(read_scores(results_file(RESULTS_DIR, "gemini", "dev")))
+    current = fix_rates(latest_scores(results_file(RESULTS_DIR, "gemini", "dev")))
     if save:
         baseline_file.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
         return
