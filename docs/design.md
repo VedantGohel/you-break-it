@@ -59,7 +59,7 @@ Limits of the method: one run per bug can't show how much the same strategy vari
 
 One measure is known to be slightly unfair. The agent is told to answer "none" when the cause is outside the shop, and a wrong value in `config.json` can be read that way. In one of the 30 development runs it described such a fault correctly, undid the release, and still answered "none", which counts as a wrong cause. This can affect the 3 test bugs caused by settings. It was found before the test run and left as it is, so the development and test results come from the same agent.
 
-Costs are worked out from the token counts Gemini reports, at the prices in `settings.toml`.
+Costs are worked out from the token counts Gemini reports, at the prices that apply from 1 January 2027: $1.50 per million tokens in and $7.50 per million out. The development runs were made on 31 December 2026, when the price was half that, so their real cost was about half of what is shown.
 
 ## Keeping results honest
 
