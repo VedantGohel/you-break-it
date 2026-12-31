@@ -10,6 +10,7 @@ from repair.shop_process import ShopDown, send_requests
 
 # A Saturday, so delivery dates have to skip a Sunday.
 SHOP_OPENS = datetime(2026, 3, 28, 10, 0)
+LOCAL_PATH = re.compile(r'File (\\?")[^"]*[\\/]+(shop|site-packages|Lib)[\\/]+')
 SPOT = re.compile(r'data-check="([\w-]+)"[^>]*>([^<]*)')
 
 
@@ -106,6 +107,11 @@ def build_requests(checks: Sequence[Check]) -> list[dict]:
     ]
 
 
+def hide_folders(text: str) -> str:
+    """Cut error traces down to shop/app.py, so no local folder names reach the AI."""
+    return LOCAL_PATH.sub(r"File \1\2/", text)
+
+
 def run_checks(
     copy_dir: Path, checks: Sequence[Check], services: str = "{}"
 ) -> tuple[list[CheckResult], str]:
@@ -117,9 +123,10 @@ def run_checks(
         try:
             pages = send_requests(copy_dir, data_dir, requests)
         except ShopDown as error:
-            return [CheckResult(check.name, False, f"Shop down: {error}") for check in checks], ""
+            problem = f"Shop down: {hide_folders(str(error))}"
+            return [CheckResult(check.name, False, problem) for check in checks], ""
         log_file = data_dir / "shop.log"
-        log = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+        log = hide_folders(log_file.read_text(encoding="utf-8")) if log_file.exists() else ""
 
     results = []
     start = 0

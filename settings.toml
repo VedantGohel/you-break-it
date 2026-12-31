@@ -1,0 +1,20 @@
+[model]
+name = "gemini-3.8-flash"
+timeout_seconds = 40
+# US dollars per million tokens, from 1 January 2027.
+input_price = 1.50
+output_price = 7.50
+
+[limits]
+ai_calls = 8
+seconds = 90
+attempts = 3
+investigations = 4
+tool_result_characters = 6000
+edits_per_fix = 3
+characters_per_edit = 2000
+# Below this, the agent asks a person instead of editing code.
+lowest_confidence = 0.4
+
+[prompts]
+version = "v1"
