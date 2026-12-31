@@ -18,7 +18,15 @@ from langchain_core.exceptions import LangChainException
 from langchain_mistralai import ChatMistralAI
 from pydantic import BaseModel, Field
 
-from evals.run import RESULTS_DIR, TRACES_DIR, CallBudget, CountingModel, latest_scores, read_scores
+from evals.run import (
+    RESULTS_DIR,
+    TRACES_DIR,
+    CallBudget,
+    CountingModel,
+    Paused,
+    latest_scores,
+    read_scores,
+)
 from evals.scoring import JUDGE_AGREEMENT, results_file
 from repair.model import Answer, ModelError, RepairModel
 from repair.prompts.load import fill_prompt
@@ -47,6 +55,7 @@ class MistralJudge:
             timeout=JUDGE.timeout_seconds,
             max_tokens=JUDGE.most_output_tokens,
             max_retries=1,
+            reasoning_effort="low",
             temperature=0,
         )
 
@@ -59,7 +68,10 @@ class MistralJudge:
         usage = reply["raw"].usage_metadata or {}
         tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
         if reply["parsed"] is None:
-            raise ModelError("The judge's answer did not match the expected shape.", *tokens)
+            ending = reply["raw"].response_metadata.get("finish_reason")
+            raise ModelError(
+                f"The judge's answer could not be read. It ended by: {ending}", *tokens
+            )
         return Answer(reply["parsed"], *tokens)
 
 
@@ -99,15 +111,21 @@ def write_sample(scores: list[dict], sample: Path = SAMPLE, sheet: Path = SHEET)
 
 
 def score_reports(
-    scores: list[dict], model: RepairModel, sample: Path = SAMPLE, judged: Path = JUDGE_SCORES
+    scores: list[dict],
+    model: RepairModel,
+    budget: CallBudget,
+    sample: Path = SAMPLE,
+    judged: Path = JUDGE_SCORES,
 ) -> None:
+    counted = CountingModel(model, budget, JUDGE)
     reports = {score["run_id"]: score["report"] for score in scores}
     done = {row["number"] for row in read_scores(judged)}
     for chosen in json.loads(sample.read_text(encoding="utf-8")):
         if chosen["number"] in done:
             continue
         prompt = fill_prompt("judge_report", report=report_text(reports[chosen["run_id"]]))
-        clarity = model.ask(prompt, Clarity).value
+        budget.check_room(1)
+        clarity = counted.ask(prompt, Clarity).value
         with judged.open("a", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps({**chosen, "model": model.name, **clarity.model_dump()}) + "\n")
 
@@ -148,9 +166,10 @@ def main() -> None:
             sys.exit(f"The sample is already fixed in {SAMPLE}.")
         write_sample(scores)
     elif action == "score":
-        budget = judge_budget()
-        budget.check_room(1)
-        score_reports(scores, CountingModel(MistralJudge(), budget, JUDGE))
+        try:
+            score_reports(scores, MistralJudge(), judge_budget())
+        except (Paused, ModelError) as reason:
+            sys.exit(f"Stopped: {reason} Finished scores are saved in {JUDGE_SCORES}.")
     else:
         agreement = compare_scores()
         JUDGE_AGREEMENT.write_text(json.dumps(agreement, indent=2) + "\n", encoding="utf-8")

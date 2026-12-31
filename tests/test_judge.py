@@ -14,7 +14,7 @@ from evals.judge import (
     score_reports,
     write_sample,
 )
-from evals.run import CountingModel, Paused
+from evals.run import CallBudget, Paused
 from repair.model import Answer, ModelError
 from repair.settings import JUDGE, JUDGE_LIMITS
 from repair.tracing import cost_of
@@ -31,6 +31,12 @@ class Judge:
     def ask(self, prompt, shape):
         self.prompts.append(prompt)
         return Answer(Clarity(reason="Clear.", score=4), 500, 50)
+
+
+def patient_budget(folder) -> CallBudget:
+    budget = judge_budget(folder)
+    budget.sleep = lambda seconds: None
+    return budget
 
 
 def finished_runs() -> list[dict]:
@@ -67,9 +73,9 @@ def test_sample_covers_every_strategy_and_outcome():
 def test_sheet_hides_the_strategy_and_the_judges_score(tmp_path):
     sample, sheet, judged = (tmp_path / name for name in ("sample.json", "sheet.csv", "ai.jsonl"))
     write_sample(finished_runs(), sample, sheet)
-    judge = Judge()
-    score_reports(finished_runs(), judge, sample, judged)
-    score_reports(finished_runs(), judge, sample, judged)
+    judge, budget = Judge(), patient_budget(tmp_path)
+    score_reports(finished_runs(), judge, budget, sample, judged)
+    score_reports(finished_runs(), judge, budget, sample, judged)
     assert len(judge.prompts) == JUDGE_LIMITS.reports
     assert compare_scores(sheet, judged) == {"checked": 0}
 
@@ -84,16 +90,18 @@ def test_sheet_hides_the_strategy_and_the_judges_score(tmp_path):
     assert compare_scores(sheet, judged) == {"checked": 2, "same_score": 0.5, "within_one": 1.0}
 
 
-def test_judge_has_its_own_call_and_dollar_limit(tmp_path):
-    budget = judge_budget(tmp_path)
-    budget.sleep = lambda seconds: None
-    judge = CountingModel(Judge(), budget, JUDGE)
-    for _ in range(JUDGE_LIMITS.calls):
-        judge.ask("prompt", Clarity)
-    spent = cost_of(500, 50, JUDGE) * JUDGE_LIMITS.calls
-    assert json.loads(budget.file.read_text())["dollars"] == pytest.approx(spent)
+def test_judge_never_goes_past_its_own_call_limit(tmp_path):
+    sample, sheet, judged = (tmp_path / name for name in ("sample.json", "sheet.csv", "ai.jsonl"))
+    write_sample(finished_runs(), sample, sheet)
+    budget = patient_budget(tmp_path)
+    # A failed call before this run counts too.
+    budget.count_one(0.001)
+    judge = Judge()
     with pytest.raises(Paused):
-        judge_budget(tmp_path).check_room(1)
+        score_reports(finished_runs(), judge, budget, sample, judged)
+    assert len(judge.prompts) == JUDGE_LIMITS.calls - 1
+    spent = 0.001 + cost_of(500, 50, JUDGE) * len(judge.prompts)
+    assert budget.read()["dollars"] == pytest.approx(spent)
 
 
 def reply_with(status: int, body: dict) -> tuple[HTTPServer, list[dict]]:
@@ -126,7 +134,10 @@ def ask_local_server(monkeypatch, server: HTTPServer) -> Answer:
 
 
 def test_mistral_answer_is_read_with_its_token_counts(monkeypatch):
-    message = {"role": "assistant", "content": '{"reason": "Clear.", "score": 5}'}
+    # The model sends its reasoning first and then the answer.
+    thinking = {"type": "thinking", "thinking": [{"type": "text", "text": "Is it clear?"}]}
+    text = {"type": "text", "text": '{"reason": "Clear.", "score": 5}'}
+    message = {"role": "assistant", "content": [thinking, text]}
     body = {
         "id": "1",
         "model": JUDGE.name,
@@ -137,6 +148,7 @@ def test_mistral_answer_is_read_with_its_token_counts(monkeypatch):
     answer = ask_local_server(monkeypatch, server)
     assert answer == Answer(Clarity(reason="Clear.", score=5), 300, 20)
     assert requests[0]["model"] == JUDGE.name
+    assert requests[0]["reasoning_effort"] == "low"
 
 
 @pytest.mark.parametrize("status", [401, 429, 503])
