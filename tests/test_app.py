@@ -1,12 +1,14 @@
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from app import break_it
 from app import desk as desk_module
 from app import visit as visit_module
-from app.code_change import change_html, changes_from
+from app.code_change import CodeChange, change_html, changes_from
 from app.desk import RepairDesk
 from app.saved import SavedRun, has_ended, load_saved, save, steps_so_far
 from app.shop_window import framed_page
@@ -121,9 +123,68 @@ def test_code_change_shows_the_changed_line_and_escapes_it():
     code = {"templates/a.html": "one\n<b>two</b>\nthree\n"}
     fix = {"edits": [{"file": "templates/a.html", "find": "two", "replace": "2"}]}
     [change] = changes_from(fix, code)
-    assert [line for line in change.before if line[2]] == [(2, "<b>two</b>", True)]
-    assert [line for line in change.after if line[2]] == [(2, "<b>2</b>", True)]
+    assert change == CodeChange("templates/a.html", 2, ["<b>two</b>"], ["<b>2</b>"])
     assert "&lt;b&gt;2&lt;/b&gt;" in change_html(change)
+
+
+@pytest.fixture
+def session(desk, monkeypatch) -> SimpleNamespace:
+    """The page's session, without a browser."""
+    state = SimpleNamespace()
+    monkeypatch.setattr(break_it.st, "session_state", state)
+    monkeypatch.setattr(break_it, "repair_desk", lambda: desk)
+    state.visit = start_visit()
+    state.repairs_used = 0
+    return state
+
+
+def test_shutter_opens_only_when_the_live_shop_passes(session):
+    break_it.begin(DEMO_BUGS["dev-01"])
+    session.job.result(timeout=60)
+    status, steps = break_it.progress()
+    # The agent says it is fixed, but the live shop's code is damaged before the page looks.
+    (session.visit.copy.shop_dir / "catalog.py").write_text("broken", encoding="utf-8")
+    break_it.check_the_shop()
+    assert break_it.final_run()["outcome"] == "fixed"
+    assert break_it.front(status, steps).shutter == "down"
+    assert "Not safe to open" in break_it.front(status, steps).notice
+    session.still_failing = []
+    assert break_it.front(status, steps).shutter == "up"
+
+
+def test_shutter_stays_half_down_when_the_agent_needs_a_person(session):
+    break_it.begin(DEMO_BUGS["dev-08"])
+    session.job.result(timeout=60)
+    break_it.check_the_shop()
+    front = break_it.front(*break_it.progress())
+    assert front.shutter == "half"
+    assert "payment provider" in front.notice
+
+
+def test_only_the_first_answer_counts(session, desk):
+    break_it.begin(DEMO_BUGS["dev-02"])
+    session.job.result(timeout=60)
+    front = break_it.front(*break_it.progress())
+    assert front.shutter == "down"
+    assert 'value="approve"' in front.notice
+    break_it.decide(True)
+    break_it.decide(False)
+    session.job.result(timeout=60)
+    break_it.decide(True)
+    names = [step["name"] for step in desk.recorder.steps(session.run_id)]
+    assert names.count("release") == 1
+    break_it.check_the_shop()
+    assert break_it.front(*break_it.progress()).shutter == "up"
+
+
+def test_text_from_the_ai_is_escaped_in_the_notice(session):
+    step = {"name": "diagnosis", "output": json.dumps({"cause": "<img src=x onerror=steal()>"})}
+    assert "<img" not in break_it.help_notice([step])
+
+
+def test_a_step_that_died_does_not_break_the_page():
+    step = {"kind": "node", "name": "release", "seconds": 1.0, "output": None, "error": None}
+    assert tell([step])[0].mood == "problem"
 
 
 def test_saved_run_plays_back_step_by_step(desk, tmp_path):

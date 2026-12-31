@@ -1,8 +1,0 @@
-:root {
-  --page: #1b2745; --panel: transparent; --panel-border: 0; --panel-space: 0; --radius: 12px;
-  --ink: #f0f3ff; --quiet: #aeb9d9; --line: #3a4a75; --accent: #ffb627; --on-accent: #1a1a1a;
-  --good: #6ee7a8; --bad: #ff8a75; --code: #121b33; --removed: #5a2a35; --added: #1d4a43;
-  --bar: #0f1830; --bar-ink: #d5dcf2; --bar-bad: #ff8a75;
-  --frame-border: 0; --frame-shadow: 0 0 110px 10px rgba(255, 182, 39, .38);
-}
-:root:has(.shop-broken) { --page: #090e1b; --frame-shadow: 0 0 0 1px #2a3557; }

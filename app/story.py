@@ -130,6 +130,8 @@ def line_for(step: dict) -> Line | None:
         line = tool_line(step)
     elif step["error"]:
         line = Line("The AI didn't answer properly", step["error"], "problem")
+    elif step["output"] is None:
+        line = Line("This step stopped unexpectedly", mood="problem")
     else:
         line = FINISHED[step["name"]](read_json(step["output"]))
     return Line(line.text, line.detail, line.mood, step["seconds"])

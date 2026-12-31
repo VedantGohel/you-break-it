@@ -89,7 +89,7 @@ def timeline(steps: list[dict]) -> None:
                 title=None,
                 legend=alt.Legend(orient="top"),
                 scale=alt.Scale(
-                    domain=list(KINDS.values()), range=["#ffb627", "#4fc3a1", "#8fa3d9"]
+                    domain=list(KINDS.values()), range=["#1f4a9c", "#c3202b", "#8a9490"]
                 ),
             ),
             tooltip=["Step", "Kind", "Seconds"],

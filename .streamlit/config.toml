@@ -1,5 +1,37 @@
 [client]
 toolbarMode = "minimal"
+# Visitors must not see code or folder names if something breaks.
+showErrorDetails = "none"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+enableStaticServing = true
+
+[theme]
+base = "light"
+primaryColor = "#c3202b"
+backgroundColor = "#fffef6"
+secondaryBackgroundColor = "#efeadb"
+textColor = "#12241f"
+baseRadius = "4px"
+# These two fonts have no rupee sign, so the next font in the list draws it.
+font = "Baloo, system-ui, sans-serif"
+headingFont = "Shrikhand, Georgia, serif"
+chartCategoricalColors = ["#1f4a9c", "#c3202b", "#1c7a45"]
+
+[[theme.fontFaces]]
+family = "Shrikhand"
+url = "app/static/shrikhand-latin-400-normal.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "Baloo"
+url = "app/static/baloo-bhai-2-latin-500-normal.woff2"
+weight = 500
+
+[[theme.fontFaces]]
+family = "Baloo"
+url = "app/static/baloo-bhai-2-latin-700-normal.woff2"
+weight = 700

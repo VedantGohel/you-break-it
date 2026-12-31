@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bugs.load import Bug, break_shop, load_bugs
-from checks.runner import SHOP_OPENS, Step, add, coupon, get, log_in, pay
+from checks.health import HEALTH_CHECKS
+from checks.runner import SHOP_OPENS, Step, add, coupon, get, log_in, pay, run_checks
 from repair.settings import APP
 from repair.shop_copy import SHOP_SOURCE, ShopCopy
 from repair.shop_process import ShopDown, send_requests
@@ -77,6 +78,12 @@ def show_the_spot(visit: Visit) -> None:
     """Refresh the viewing copy and open the page where the breakage shows."""
     refresh_view(visit)
     browse(visit, WHERE_IT_SHOWS[visit.bug.id])
+
+
+def failing_checks(visit: Visit) -> list[str]:
+    """Check the live shop itself. The agent's own tests ran on a separate copy."""
+    results, _ = run_checks(visit.copy.folder, HEALTH_CHECKS, visit.copy.services())
+    return [result.name.replace("_", " ") for result in results if not result.passed]
 
 
 def refresh_view(visit: Visit) -> None:

@@ -74,7 +74,4 @@ class StandInModel:
 
 def stand_in_label() -> None:
     if APP.live_model == "stand-in":
-        st.html(
-            '<p class="label">Stand-in AI. The answers are prepared, so this is not a real'
-            " repair.</p>"
-        )
+        st.html('<p class="label">Stand-in AI: prepared answers, not a real repair</p>')

@@ -1,5 +1,5 @@
 [project]
-name = "break-my-website"
+name = "you-break-it"
 version = "0.1.0"
 description = "A small shop that breaks on request and an agent that repairs it"
 requires-python = ">=3.12"
