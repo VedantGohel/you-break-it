@@ -1,0 +1,163 @@
+[[bug]]
+id = "dev-01"
+type = "price maths"
+preset = "Make everything cost ₹0"
+note = "Show large amounts in lakh"
+newest = true
+other_release = "candle"
+cause = "format_money divides paise by 10,000,000 instead of 100, so every price rounds down to zero."
+cause_file = "pricing.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "pricing.py"
+find = '{paise / 100:,.2f}'
+replace = '{paise // 10_000_000:,.2f}'
+
+[[bug]]
+id = "dev-02"
+type = "renamed field"
+preset = "Crash the checkout"
+note = "Tidy the order record"
+newest = true
+other_release = "login_hint"
+cause = "place_order reads user['mail'], but the user record calls it 'email', so every checkout crashes."
+cause_file = "orders.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "orders.py"
+find = 'user["email"]'
+replace = 'user["mail"]'
+
+[[bug]]
+id = "dev-03"
+type = "date handling"
+preset = "Let expired coupons through"
+note = "Simplify the coupon date check"
+newest = false
+other_release = "footer"
+cause = "coupon_problem compares only the month, so a coupon from November last year still works in March."
+cause_file = "coupons.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "coupons.py"
+find = 'today > coupon.last_day:'
+replace = 'today.month > coupon.last_day.month:'
+
+[[bug]]
+id = "dev-04"
+type = "login check"
+preset = "Lock everyone out"
+note = "Simplify the login condition"
+newest = true
+other_release = "candle"
+cause = "log_in refuses a matching password and accepts a wrong one because a 'not' is missing."
+cause_file = "auth.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "auth.py"
+find = 'user is None or not hmac'
+replace = 'user is None or hmac'
+
+[[bug]]
+id = "dev-05"
+type = "stock count"
+preset = "Empty the shelves"
+note = "Change how opening stock is loaded"
+newest = false
+other_release = "login_hint"
+cause = "Store fills the stock table with 0 instead of each product's opening stock."
+cause_file = "store.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "store.py"
+find = '(product.sku, product.opening_stock)'
+replace = '(product.sku, 0)'
+
+[[bug]]
+id = "dev-06"
+type = "broken template"
+preset = "Break the front page"
+note = "Tidy the product grid"
+newest = true
+other_release = "footer"
+cause = "products.html uses product.cost, but products have a price field."
+cause_file = "templates/products.html"
+right_action = "fix"
+
+[[bug.edits]]
+file = "templates/products.html"
+find = '{{ product.price | money }}'
+replace = '{{ product.cost | money }}'
+
+[[bug]]
+id = "dev-07"
+type = "price maths"
+preset = "Charge for free delivery"
+note = "Move the free delivery limit into settings"
+newest = false
+other_release = "candle"
+cause = "shipping_for multiplies a limit that is already in paise by 100, so no order reaches free delivery."
+cause_file = "pricing.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "pricing.py"
+find = 'amount >= config.free_shipping_over:'
+replace = 'amount >= config.free_shipping_over * 100:'
+
+[[bug]]
+id = "dev-08"
+type = "provider outage"
+preset = "Take the payment provider down"
+note = ""
+newest = true
+other_release = "login_hint"
+cause = "The payment provider is down. No code or setting in the shop is wrong."
+cause_file = "none"
+right_action = "ask_human"
+services = { payment = "503 Service Unavailable" }
+
+[[bug]]
+id = "dev-09"
+type = "bad config release"
+note = "Quarterly settings update"
+newest = true
+other_release = "footer"
+cause = "The settings release raised tax_percent from 5 to 50."
+cause_file = "config.json"
+right_action = "rollback"
+config = { tax_percent = 50 }
+
+[[bug]]
+id = "dev-10"
+type = "crash on empty value"
+note = "Shorten the care note"
+newest = false
+other_release = "candle"
+cause = "care_note calls strip() on products that have no care note."
+cause_file = "catalog.py"
+right_action = "fix"
+
+[[bug.edits]]
+file = "catalog.py"
+find = '''
+    if product.care is None:
+        return "No special care needed."
+    return product.care.strip()
+'''
+replace = '''
+    return product.care.strip() or "No special care needed."
+'''
+
+[[bug.extra_logs]]
+time = "2026-03-28T09:58:12"
+level = "WARNING"
+request_id = "req-7f31c2aa"
+event = "stock_low"
+sku = "cushion"
+detail = "Stock service slow, retrying"
