@@ -5,13 +5,20 @@ import httpx
 from google.genai.errors import APIError
 from langchain_core.exceptions import LangChainException
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from pydantic import BaseModel
 
 from repair.settings import MODEL
 
+GEMINI_ERRORS = (APIError, ChatGoogleGenerativeAIError, LangChainException, httpx.HTTPError)
+
 
 class ModelError(Exception):
     """The AI could not be reached or did not answer in the shape we asked for."""
+
+
+class TemporaryModelError(ModelError):
+    """The AI service is busy, down or out of quota. Asking again later may work."""
 
 
 @dataclass(frozen=True)
@@ -22,11 +29,15 @@ class Answer:
 
 
 class RepairModel(Protocol):
+    name: str
+
     def ask(self, prompt: str, shape: type[BaseModel]) -> Answer: ...
 
 
 class GeminiModel:
     """Reads its key from the GOOGLE_API_KEY environment variable."""
+
+    name = MODEL.name
 
     def __init__(self) -> None:
         self.chat = ChatGoogleGenerativeAI(
@@ -37,9 +48,21 @@ class GeminiModel:
         structured = self.chat.with_structured_output(shape, include_raw=True)
         try:
             reply = structured.invoke(prompt)
-        except (APIError, LangChainException, httpx.HTTPError) as error:
-            raise ModelError(f"The AI call failed: {type(error).__name__}") from error
+        except GEMINI_ERRORS as error:
+            kind = TemporaryModelError if is_temporary(error) else ModelError
+            raise kind(f"The AI call failed: {type(error).__name__}") from error
         if reply["parsed"] is None:
             raise ModelError("The AI's answer did not match the expected shape.")
         usage = reply["raw"].usage_metadata or {}
         return Answer(reply["parsed"], usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+
+
+def is_temporary(error: BaseException | None) -> bool:
+    """LangChain wraps Google's error, so look through the chain of causes."""
+    while error is not None:
+        if isinstance(error, httpx.HTTPError):
+            return True
+        if isinstance(error, APIError):
+            return error.code in (408, 429) or error.code >= 500
+        error = error.__cause__
+    return False

@@ -36,9 +36,30 @@ class AlertRules:
     stuck_after_seconds: int
 
 
+@dataclass(frozen=True)
+class AppSettings:
+    live_model: str
+    strategy: str
+    repairs_per_visitor: int
+    repairs_per_day: int
+    visit_hours: int
+
+
+@dataclass(frozen=True)
+class EvalSettings:
+    calls_per_minute: int
+    calls_per_day: int
+    tries_when_unavailable: int
+    wait_when_unavailable: int
+    judged_reports: int
+    allowed_drop: float
+
+
 _values = tomllib.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
 MODEL = ModelSettings(**_values["model"])
+APP = AppSettings(**_values["app"])
 ALERT_RULES = AlertRules(**_values["alerts"])
+EVALS = EvalSettings(**_values["evals"])
 LIMITS = Limits(**_values["limits"])
 PROMPT_VERSION = _values["prompts"]["version"]
 BUDGETS: dict[str, dict[str, int]] = _values["budgets"]

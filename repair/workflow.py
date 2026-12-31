@@ -80,7 +80,7 @@ def new_repair(copy: ShopCopy, strategy: str, bug_id: str = "") -> RepairState:
     )
 
 
-def recorded(name: str, node: Node, recorder: RunRecorder) -> Node:
+def recorded(name: str, node: Node, recorder: RunRecorder, model: str) -> Node:
     """Record the step. Count working time only, so waiting for approval is free."""
 
     def run(state: RepairState) -> RepairState:
@@ -90,12 +90,12 @@ def recorded(name: str, node: Node, recorder: RunRecorder) -> Node:
                 update = node(state)
                 step.output = update
         except GraphInterrupt:
-            recorder.save_run(state, "waiting")
+            recorder.save_run(state, "waiting", model)
             raise
         used = state["seconds_used"] + time.monotonic() - started
         update = {**update, "seconds_used": used}
         finished = name == "write_report" or update.get("outcome") == "healthy"
-        recorder.save_run({**state, **update}, "finished" if finished else "running")
+        recorder.save_run({**state, **update}, "finished" if finished else "running", model)
         return update
 
     return run
@@ -266,6 +266,7 @@ def ask_model(
     calls = state["ai_calls"] + 1
     with recorder.step(state["run_id"], "ai", field) as step:
         step.input = prompt
+        step.model = model.name
         try:
             answer = model.ask(prompt, shape)
         except ModelError as error:
@@ -388,7 +389,7 @@ def build_workflow(
         **nodes_that_call_out(model, recorder),
     }
     for name, node in nodes.items():
-        graph.add_node(name, recorded(name, node, recorder))
+        graph.add_node(name, recorded(name, node, recorder, model.name))
 
     graph.add_edge(START, "monitor")
     graph.add_conditional_edges("monitor", after_monitor, ["open_incident", END])

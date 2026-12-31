@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,7 @@ class Step:
     error: str | None = None
     input_tokens: int = 0
     output_tokens: int = 0
+    model: str | None = None
 
 
 def cost_of(input_tokens: int, output_tokens: int) -> float:
@@ -86,17 +87,19 @@ class RunRecorder:
     def step(self, run_id: str, kind: str, name: str) -> Iterator[Step]:
         """Time one step and save it, even if it fails."""
         step = Step()
-        started, clock = now(), time.monotonic()
+        clock = time.monotonic()
+        step_id = self.open_step(run_id, kind, name)
         paused = None
         with self.langfuse_step(run_id, kind, name) as observation:
             try:
                 yield step
             except GraphInterrupt as interrupt:
-                # Waiting for approval is not an error. The step is saved when it resumes.
+                # Waiting for approval is not an error. The step starts again when it resumes.
                 paused = interrupt
+                self.write("DELETE FROM steps WHERE id = :id", {"id": step_id})
             finally:
                 if paused is None:
-                    self.save_step(run_id, kind, name, started, time.monotonic() - clock, step)
+                    self.close_step(step_id, time.monotonic() - clock, step)
                     if observation:
                         self.describe(observation, kind, step)
         if paused:
@@ -121,32 +124,38 @@ class RunRecorder:
             details |= {"level": "ERROR", "status_message": without_secrets(step.error)}
         if kind == "ai":
             details |= {
-                "model": MODEL.name,
+                "model": step.model,
                 "version": PROMPT_VERSION,
                 "usage_details": {"input": step.input_tokens, "output": step.output_tokens},
                 "cost_details": {"total": cost_of(step.input_tokens, step.output_tokens)},
             }
         observation.update(**details)
 
-    def save_step(
-        self, run_id: str, kind: str, name: str, started: str, seconds: float, step: Step
-    ) -> None:
-        row = {
-            "run_id": run_id,
-            "kind": kind,
-            "name": name,
-            "started": started,
-            "seconds": seconds,
-            "input": without_secrets(step.input),
-            "output": without_secrets(step.output),
-            "error": without_secrets(step.error),
-            "input_tokens": step.input_tokens,
-            "output_tokens": step.output_tokens,
-            "cost": cost_of(step.input_tokens, step.output_tokens),
-        }
-        self.write("INSERT INTO steps", row)
+    def open_step(self, run_id: str, kind: str, name: str) -> int:
+        """Save the step as it starts, so the app can show what is happening now."""
+        return self.write(
+            "INSERT INTO steps (run_id, kind, name, started) VALUES (:run_id, :kind, :name, :now)",
+            {"run_id": run_id, "kind": kind, "name": name, "now": now()},
+        )
 
-    def save_run(self, state: Mapping[str, Any], status: str) -> None:
+    def close_step(self, step_id: int, seconds: float, step: Step) -> None:
+        self.write(
+            "UPDATE steps SET seconds = :seconds, input = :input, output = :output,"
+            " error = :error, input_tokens = :input_tokens, output_tokens = :output_tokens,"
+            " cost = :cost WHERE id = :id",
+            {
+                "id": step_id,
+                "seconds": seconds,
+                "input": without_secrets(step.input),
+                "output": without_secrets(step.output),
+                "error": without_secrets(step.error),
+                "input_tokens": step.input_tokens,
+                "output_tokens": step.output_tokens,
+                "cost": cost_of(step.input_tokens, step.output_tokens),
+            },
+        )
+
+    def save_run(self, state: Mapping[str, Any], status: str, model: str) -> None:
         """Save the run as it stands, so the app can follow it while it is working."""
         row = {
             "id": state["run_id"],
@@ -155,7 +164,7 @@ class RunRecorder:
             "status": status,
             "bug_id": state["bug_id"],
             "strategy": state["strategy"],
-            "model": MODEL.name,
+            "model": model,
             "prompt_version": PROMPT_VERSION,
             "failed_checks": json.dumps([check["name"] for check in state.get("failed", [])]),
             "outcome": state.get("outcome"),
@@ -168,7 +177,7 @@ class RunRecorder:
             "cost": cost_of(state["input_tokens"], state["output_tokens"]),
             "seconds": state["seconds_used"],
         }
-        self.write("INSERT OR REPLACE INTO runs", row)
+        self.insert("runs", row)
         if status == "finished":
             self.finish_trace(row)
 
@@ -204,15 +213,26 @@ class RunRecorder:
             "SELECT * FROM runs WHERE outcome IS NOT 'healthy' ORDER BY started DESC LIMIT ?", limit
         )
 
+    def runs_since(self, day: date) -> int:
+        query = "SELECT COUNT(*) AS count FROM runs WHERE started >= ?"
+        return self.read(query, day.isoformat())[0]["count"]
+
+    def run(self, run_id: str) -> dict | None:
+        rows = self.read("SELECT * FROM runs WHERE id = ?", run_id)
+        return rows[0] if rows else None
+
     def steps(self, run_id: str) -> list[dict]:
-        return self.read("SELECT * FROM steps WHERE run_id = ? ORDER BY started, id", run_id)
+        return self.read("SELECT * FROM steps WHERE run_id = ? ORDER BY id", run_id)
 
     def read(self, query: str, *values: object) -> list[dict]:
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute(query, values)]
 
-    def write(self, start: str, row: dict[str, Any]) -> None:
-        columns = ", ".join(row)
-        places = ", ".join(f":{name}" for name in row)
+    def write(self, statement: str, values: dict[str, Any]) -> int:
         with closing(self.connect()) as db, db:
-            db.execute(f"{start} ({columns}) VALUES ({places})", row)
+            return db.execute(statement, values).lastrowid
+
+    def insert(self, table: str, row: dict[str, Any]) -> None:
+        """Add a row, or replace the one with the same ID."""
+        places = ", ".join(f":{name}" for name in row)
+        self.write(f"INSERT OR REPLACE INTO {table} ({', '.join(row)}) VALUES ({places})", row)

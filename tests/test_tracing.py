@@ -101,7 +101,7 @@ def add_run(recorder: RunRecorder, number: int, **values) -> None:
         "outcome": "fixed",
         "cost": 0.01,
     }
-    recorder.write("INSERT INTO runs", row | values)
+    recorder.insert("runs", row | values)
 
 
 def alert_names(recorder: RunRecorder) -> list[str]:

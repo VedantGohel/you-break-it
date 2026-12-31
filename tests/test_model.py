@@ -1,0 +1,41 @@
+import httpx
+import pytest
+from google.genai.errors import ClientError, ServerError
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError, GoogleRateLimitError
+
+from repair.answers import Diagnosis
+from repair.model import GeminiModel, ModelError, TemporaryModelError
+
+
+def google_error(kind, code: int):
+    return kind(code, {"error": {"message": "refused", "status": "STATUS"}})
+
+
+class FailingChat:
+    def __init__(self, error: Exception, cause: Exception | None = None):
+        self.error, self.cause = error, cause
+
+    def with_structured_output(self, shape, include_raw):
+        return self
+
+    def invoke(self, prompt):
+        raise self.error from self.cause
+
+
+@pytest.mark.parametrize(
+    ("error", "cause", "expected"),
+    [
+        (GoogleRateLimitError("quota"), google_error(ClientError, 429), TemporaryModelError),
+        (google_error(ServerError, 503), None, TemporaryModelError),
+        (httpx.ReadTimeout("slow"), None, TemporaryModelError),
+        (ChatGoogleGenerativeAIError("bad"), google_error(ClientError, 400), ModelError),
+    ],
+    ids=["quota", "server down", "timeout", "bad request"],
+)
+def test_gemini_errors_become_model_errors(monkeypatch, error, cause, expected):
+    monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-key")
+    model = GeminiModel()
+    model.chat = FailingChat(error, cause)
+    with pytest.raises(ModelError) as caught:
+        model.ask("prompt", Diagnosis)
+    assert type(caught.value) is expected

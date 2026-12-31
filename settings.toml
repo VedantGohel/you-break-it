@@ -46,3 +46,21 @@ cost_multiple = 3.0
 tool_errors = 5
 same_request_repeats = 3
 stuck_after_seconds = 180
+
+[app]
+# "stand-in" plays prepared answers and is labelled on screen. "gemini" makes real AI calls.
+live_model = "stand-in"
+strategy = "focused"
+repairs_per_visitor = 3
+repairs_per_day = 40
+visit_hours = 2
+
+[evals]
+# Set these to the limits shown for the project in Google AI Studio.
+calls_per_minute = 10
+calls_per_day = 250
+tries_when_unavailable = 3
+wait_when_unavailable = 60
+judged_reports = 20
+# The quality gate fails if the true fix rate falls this far below the saved baseline.
+allowed_drop = 0.0

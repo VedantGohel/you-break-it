@@ -15,6 +15,8 @@ REPORT = IncidentReport(
 class ScriptedModel:
     """Gives prepared answers in order and keeps every prompt. An exception is raised instead."""
 
+    name = "scripted"
+
     def __init__(self, *answers: BaseModel | ModelError):
         self.answers = list(answers)
         self.prompts: list[str] = []
