@@ -143,8 +143,8 @@ def compare_scores(sheet: Path = SHEET, judged: Path = JUDGE_SCORES) -> dict:
         return {"checked": 0}
     return {
         "checked": len(pairs),
-        "same_score": sum(mine == ai for mine, ai in pairs) / len(pairs),
-        "within_one": sum(abs(mine - ai) <= 1 for mine, ai in pairs) / len(pairs),
+        "same_score": sum(mine == ai for mine, ai in pairs),
+        "within_one": sum(abs(mine - ai) <= 1 for mine, ai in pairs),
     }
 
 

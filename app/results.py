@@ -6,7 +6,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from evals.metrics import acted_rightly, difference, summarise
+from evals import metrics as test_metrics
+from evals.metrics import acted_rightly, repairable
 from evals.run import RESULTS_DIR, failed_calls_file, latest_scores, read_scores
 from evals.scoring import BASELINE, JUDGE_AGREEMENT, results_file
 from evals.time_limit import under_first_limit
@@ -35,6 +36,10 @@ AVERAGES = {
 }
 
 COMPARISONS = [("focused", "everything"), ("focused_memory", "focused")]
+
+# Resampling takes seconds, and the results only change with a new release of the site.
+summarise = st.cache_data(test_metrics.summarise, show_spinner="Working out the ranges")
+difference = st.cache_data(test_metrics.difference, show_spinner=False)
 
 
 def points(share: float) -> str:
@@ -100,13 +105,13 @@ def old_limit_note(scores: list[dict]) -> None:
     if not STRATEGIES.keys() <= {score["strategy"] for score in scores}:
         return
     failed_calls = read_scores(failed_calls_file(TEST_RESULTS))
-    strict = summarise(under_first_limit(scores, failed_calls))
-    counts = [strict[name]["true_fix_rate"] for name in STRATEGIES]
-    fixed = [round(count["value"] * count["count"]) for count in counts]
+    strict = repairable(under_first_limit(scores, failed_calls))
+    fixed = [sum(s["true_fix"] for s in strict if s["strategy"] == name) for name in STRATEGIES]
+    bugs = len({score["bug_id"] for score in strict})
     st.write(
         "The time limit for one AI answer was raised from 40 to 90 seconds during the test. Under "
         f"the old limit, A would have fixed {fixed[0]}, B {fixed[1]} and C {fixed[2]} of "
-        f"{counts[0]['count']} bugs."
+        f"{bugs} bugs."
     )
 
 
@@ -161,9 +166,10 @@ def judge_note() -> None:
     agreement = json.loads(JUDGE_AGREEMENT.read_text(encoding="utf-8"))
     if agreement["checked"]:
         st.caption(
-            f"An AI judge scored the clarity of incident reports. A person checked "
-            f"{agreement['checked']} of its scores: {agreement['same_score']:.0%} were the same "
-            f"and {agreement['within_one']:.0%} were within one point."
+            f"An AI judge and a person scored the clarity of the same {agreement['checked']} "
+            f"incident reports. They gave the same score {agreement['same_score']} times and were "
+            f"within one point {agreement['within_one']} times. That is too little agreement for "
+            "the judge to stand in for a person, so its scores are not used as a result."
         )
 
 

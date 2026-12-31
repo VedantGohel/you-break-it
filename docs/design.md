@@ -42,6 +42,12 @@ Each section has a token budget. All three strategies use the same prompts, tool
 
 Lessons come only from the 10 development bugs. When a development bug is being repaired, its own lesson is left out.
 
+## The report judge
+
+An AI judge scores how clear the incident reports are. It is Mistral Large 4, from another company, so that Gemini doesn't grade its own work. The sample of 20 reports and the scoring instructions were fixed before the first call. The person who scored the same reports saw neither the strategy nor the judge's scores.
+
+One report has no AI score, because that call was cut off and the limit of 20 calls was kept. On the other 19, the judge and the person gave the same score 2 times and were within one point 15 times. The person's average was 4.3 and the judge's was 3.5. That is not enough agreement, so the judge can't stand in for a person and its scores are not used as a result. Neither the judge nor the scale was changed afterwards to make them agree.
+
 ## How the strategies are compared
 
 This section was written before any run on the test set.

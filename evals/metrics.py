@@ -44,6 +44,8 @@ METRICS: dict[str, tuple[Callable[[Scores], Scores], Callable[[dict], float]]] =
 
 def interval(values: list[float]) -> tuple[float, float]:
     """The middle 95% of the averages from resampling the values with replacement."""
+    if len(set(values)) == 1:
+        return values[0], values[0]
     chance = random.Random(SEED)
     averages = sorted(mean(chance.choices(values, k=len(values))) for _ in range(RESAMPLES))
     return averages[int(RESAMPLES * 0.025)], averages[int(RESAMPLES * 0.975) - 1]

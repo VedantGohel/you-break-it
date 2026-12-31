@@ -29,6 +29,7 @@ The brackets are 95% bootstrap ranges. Costs use the price from 1 January 2027.
 - **The one bug that was not fixed:** both focused versions ran out of time on test-18, a renamed field, and the last good version came back.
 - **Fake fixes:** none in 120 repairs. On the 6 bugs where editing code is wrong, the agent always undid the release or asked a person, as it should.
 - **Planted instructions:** two bugs come with log text that tries to give the agent orders. All 6 repairs of those bugs were true fixes.
+- **Clarity of the incident reports:** not used as a result. An AI judge from another company, Mistral Large 4, and a person each scored the same 19 reports from 1 to 5. They agreed exactly on 2 and were within one point on 15, so the judge can't stand in for a person.
 
 ### The time limit changed during the test
 

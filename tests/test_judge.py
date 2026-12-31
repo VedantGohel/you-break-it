@@ -87,7 +87,7 @@ def test_sheet_hides_the_strategy_and_the_judges_score(tmp_path):
         writer = csv.DictWriter(file, rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    assert compare_scores(sheet, judged) == {"checked": 2, "same_score": 0.5, "within_one": 1.0}
+    assert compare_scores(sheet, judged) == {"checked": 2, "same_score": 1, "within_one": 2}
 
 
 def test_judge_never_goes_past_its_own_call_limit(tmp_path):
