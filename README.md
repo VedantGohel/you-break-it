@@ -2,6 +2,8 @@
 
 You break it, AI fixes it.
 
+**Try it:** https://you-break-it.streamlit.app/
+
 Pick a way to break a small online shop. An AI agent notices that customers can't use it, reads the logs and the code, writes a fix, tests it on a copy and reopens the shop. You watch each step, and can then look at every prompt, answer, token count and cost.
 
 The shop, its customers and its failures are simulated. The repairs are not: the agent, which uses Gemini, reads real tracebacks and edits real Python and HTML.
