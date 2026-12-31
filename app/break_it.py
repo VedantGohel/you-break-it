@@ -9,7 +9,7 @@ from app.code_change import change_html, changes_from
 from app.desk import repair_desk
 from app.saved import has_ended, load_saved, steps_so_far
 from app.shop_window import Front, show_shop
-from app.stand_in import stand_in_label
+from app.stand_in import source_label
 from app.story import Line, output_of, seconds_offline, tell
 from app.visit import (
     HARD_BUG,
@@ -274,9 +274,9 @@ def page() -> None:
     status, _ = progress()
     if status == "finished":
         check_the_shop()
-    if st.session_state.saved:
+    if st.session_state.saved and APP.live_model != "saved":
         st.html('<p class="label">Saved run of an earlier repair, played back</p>')
     else:
-        stand_in_label()
+        source_label()
     redraw = SECONDS_BETWEEN_UPDATES if status == "repairing" else None
     st.fragment(stage, run_every=redraw)(status)

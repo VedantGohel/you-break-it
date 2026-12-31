@@ -385,7 +385,7 @@ def test_results_page_shows_nothing_until_there_are_results(tmp_path, monkeypatc
     from streamlit.testing.v1 import AppTest
 
     script = "from app import results\nresults.page()"
-    monkeypatch.setattr(results, "RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(results, "TEST_RESULTS", tmp_path / "gemini-test.jsonl")
     page = AppTest.from_string(script, default_timeout=60).run()
     assert not page.exception
     assert "not been run" in page.info[0].value

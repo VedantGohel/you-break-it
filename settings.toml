@@ -50,8 +50,9 @@ same_request_repeats = 3
 stuck_after_seconds = 180
 
 [app]
-# "stand-in" plays prepared answers and is labelled on screen. "gemini" makes real AI calls.
-live_model = "stand-in"
+# "saved" plays back real Gemini repairs and needs no key. "stand-in" runs the whole repair with
+# prepared answers. "gemini" makes real AI calls. The first two are labelled on screen.
+live_model = "saved"
 strategy = "focused"
 repairs_per_visitor = 3
 repairs_per_day = 10

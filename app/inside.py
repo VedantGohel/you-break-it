@@ -9,9 +9,10 @@ import streamlit as st
 
 from app import desk
 from app.saved import load_saved
-from app.stand_in import StandInModel, stand_in_label
+from app.stand_in import StandInModel, source_label
 from app.story import NOW_DOING, output_of
 from app.visit import DEMO_BUGS
+from repair.settings import APP
 
 OUTCOMES = {
     "fixed": "fixed the code",
@@ -149,8 +150,8 @@ def page() -> None:
         return
     chosen = st.selectbox("Repair", list(runs), format_func=lambda key: run_name(runs[key][0]))
     run, steps = runs[chosen]
-    if run["model"] == StandInModel.name:
-        stand_in_label()
+    if run["model"] == StandInModel.name or APP.live_model == "saved":
+        source_label()
     summary(run)
     st.subheader("Timeline")
     timeline(steps)

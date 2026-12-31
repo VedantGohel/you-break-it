@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from app import break_it, inside
+from app import break_it, inside, stand_in
 from app import desk as desk_module
 from app import visit as visit_module
 from app.code_change import CodeChange, change_html, changes_from
@@ -32,6 +32,8 @@ from repair.workflow import build_workflow
 @pytest.fixture
 def desk(tmp_path, monkeypatch) -> RepairDesk:
     monkeypatch.setattr(visit_module, "VISITS_DIR", tmp_path / "visits")
+    for module in (desk_module, stand_in, inside, break_it):
+        monkeypatch.setattr(module, "APP", replace(APP, live_model="stand-in"))
     return RepairDesk(tmp_path / "var", thinking_seconds=0)
 
 
@@ -217,7 +219,7 @@ def test_replay_is_refused_when_the_shop_does_not_match_the_outcome(desk):
 
 def test_daily_limit_stops_live_repairs(desk, monkeypatch):
     assert desk.can_repair_live()
-    monkeypatch.setattr(desk_module, "APP", replace(APP, repairs_per_day=0))
+    monkeypatch.setattr(desk_module, "APP", replace(APP, live_model="stand-in", repairs_per_day=0))
     assert not desk.can_repair_live()
 
 
@@ -227,11 +229,36 @@ def test_no_live_repair_without_a_key(desk, monkeypatch):
     assert not desk.can_repair_live()
 
 
-def test_page_opens_with_the_stand_in_label():
+SAVED_LABEL = "Real Gemini repairs, saved earlier"
+
+
+def test_public_site_plays_a_saved_repair_without_a_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(visit_module, "VISITS_DIR", tmp_path / "visits")
+    monkeypatch.setattr(desk_module, "RUNS_DIR", tmp_path / "saved")
     page = AppTest.from_file("../streamlit_app.py", default_timeout=60).run()
     assert not page.exception
-    assert "Break it" in [button.label for button in page.button]
-    assert any("Stand-in AI" in block.proto.body for block in page.get("html"))
+    assert any(SAVED_LABEL in block.proto.body for block in page.get("html"))
+    page.button(key="break_it").click().run()
+    assert not page.exception
+    assert page.session_state.saved.run["model"].startswith("gemini")
+
+
+def test_every_choice_has_a_saved_repair():
+    offered = {bug.id for bug in presets().values()} | {break_it.HARD_BUG.id}
+    assert offered == {saved.bug_id for saved in load_saved()}
+
+
+@pytest.mark.parametrize("name", ["inside", "monitoring"])
+def test_new_server_shows_the_saved_repairs(name, monkeypatch, tmp_path):
+    fresh = RepairDesk(tmp_path / "saved")
+    assert not fresh.can_repair_live()
+    monkeypatch.setattr(desk_module, "repair_desk", lambda: fresh)
+    script = f"from app import {name}\n{name}.page()"
+    page = AppTest.from_string(script, default_timeout=60).run()
+    assert not page.exception
+    assert page.metric
+    assert any(SAVED_LABEL in block.proto.body for block in page.get("html"))
 
 
 @pytest.mark.parametrize("name", ["inside", "monitoring"])

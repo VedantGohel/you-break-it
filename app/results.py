@@ -7,9 +7,12 @@ import pandas as pd
 import streamlit as st
 
 from evals.metrics import acted_rightly, difference, summarise
-from evals.run import RESULTS_DIR, latest_scores
+from evals.run import RESULTS_DIR, failed_calls_file, latest_scores, read_scores
 from evals.scoring import BASELINE, JUDGE_AGREEMENT, results_file
+from evals.time_limit import under_first_limit
+from repair.context import STRATEGIES
 
+TEST_RESULTS = results_file(RESULTS_DIR, "gemini", "test")
 NAMES = {
     "everything": "A. Everything",
     "focused": "B. Focused",
@@ -93,6 +96,20 @@ def plain_comparison(scores: list[dict]) -> None:
     )
 
 
+def old_limit_note(scores: list[dict]) -> None:
+    if not STRATEGIES.keys() <= {score["strategy"] for score in scores}:
+        return
+    failed_calls = read_scores(failed_calls_file(TEST_RESULTS))
+    strict = summarise(under_first_limit(scores, failed_calls))
+    counts = [strict[name]["true_fix_rate"] for name in STRATEGIES]
+    fixed = [round(count["value"] * count["count"]) for count in counts]
+    st.write(
+        "The time limit for one AI answer was raised from 40 to 90 seconds during the test. Under "
+        f"the old limit, A would have fixed {fixed[0]}, B {fixed[1]} and C {fixed[2]} of "
+        f"{counts[0]['count']} bugs."
+    )
+
+
 def could_be_chance(gap: dict) -> bool:
     return gap["low"] <= 0 <= gap["high"]
 
@@ -153,13 +170,14 @@ def judge_note() -> None:
 def page() -> None:
     st.title("Results")
     st.write("How much does careful context improve an AI repair agent?")
-    scores = latest_scores(results_file(RESULTS_DIR, "gemini", "test"))
+    scores = latest_scores(TEST_RESULTS)
     if not scores:
         st.info("The evals have not been run yet, so there are no numbers to show.")
         return
     summary = summarise(scores)
     st.altair_chart(fix_rate_chart(summary), width="stretch")
     plain_comparison(scores)
+    old_limit_note(scores)
     st.dataframe(comparison_table(summary), width="stretch")
     st.caption("Averages, with 95% bootstrap ranges in brackets. Costs use the paid price.")
     st.subheader("Differences on the same bugs")

@@ -72,6 +72,9 @@ class StandInModel:
         )
 
 
-def stand_in_label() -> None:
+def source_label() -> None:
+    """Say so when the repairs on the page are not live ones."""
     if APP.live_model == "stand-in":
         st.html('<p class="label">Stand-in AI: prepared answers, not a real repair</p>')
+    if APP.live_model == "saved":
+        st.html('<p class="label">Real Gemini repairs, saved earlier and played back</p>')

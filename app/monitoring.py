@@ -1,4 +1,4 @@
-"""Page 3: how the agent is doing across all live repairs."""
+"""Page 3: how the agent is doing across all repairs."""
 
 import json
 from collections import Counter
@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from app import desk
-from app.stand_in import stand_in_label
+from app.stand_in import source_label
 from repair.alerts import active_alerts, fix_rate
 from repair.settings import ALERT_RULES
 
@@ -86,7 +86,7 @@ def page() -> None:
     if not runs:
         st.info("No live repairs yet. Break the shop and the numbers will appear here.")
         return
-    stand_in_label()
+    source_label()
     summary(runs)
     show_alerts()
     charts(runs)

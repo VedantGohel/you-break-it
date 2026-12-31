@@ -10,6 +10,7 @@ import streamlit as st
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
+from app.saved import load_saved
 from app.stand_in import StandInModel
 from app.visit import Visit
 from bugs.load import Bug
@@ -18,7 +19,7 @@ from repair.settings import APP
 from repair.tracing import RunRecorder, connect_langfuse
 from repair.workflow import build_workflow, new_repair
 
-# Real and stand-in repairs are kept apart, so the numbers never mix.
+# Real, saved and stand-in repairs are kept apart, so the numbers never mix.
 RUNS_DIR = Path(__file__).parents[1] / "var" / APP.live_model
 REPAIRS_AT_ONCE = 2
 STAND_IN_THINKING_SECONDS = 1.5
@@ -34,9 +35,20 @@ class RepairDesk:
         database = sqlite3.connect(folder / "paused.db", check_same_thread=False)
         self.checkpoints = SqliteSaver(database)
         self.workers = ThreadPoolExecutor(REPAIRS_AT_ONCE)
+        if APP.live_model == "saved":
+            self.add_saved_runs()
+
+    def add_saved_runs(self) -> None:
+        """Fill the empty database of a new server, so every page has real repairs to show."""
+        for saved in load_saved():
+            self.recorder.insert("runs", saved.run)
+            for step in saved.steps:
+                self.recorder.insert("steps", step)
 
     def can_repair_live(self) -> bool:
         """True while the daily limit is not reached and there is a model to use."""
+        if APP.live_model == "saved":
+            return False
         if APP.live_model == "gemini" and not os.environ.get("GOOGLE_API_KEY"):
             return False
         return self.recorder.runs_since(datetime.now(UTC).date()) < APP.repairs_per_day

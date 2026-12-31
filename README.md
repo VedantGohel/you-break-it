@@ -93,7 +93,7 @@ uv sync
 uv run streamlit run streamlit_app.py
 ```
 
-This needs no key. A stand-in plays prepared answers, and the page says so. To use Gemini, copy `.env.example` to `.env`, add your key, set `live_model = "gemini"` in `settings.toml` and start it with:
+This needs no key. It plays back real Gemini repairs of the practice bugs, saved earlier, and the page says so. To see the whole repair run without a key, set `live_model = "stand-in"` in `settings.toml`. It uses prepared answers. To use Gemini, copy `.env.example` to `.env`, add your key, set `live_model = "gemini"` in `settings.toml` and start it with:
 
 ```powershell
 uv run --env-file .env streamlit run streamlit_app.py
