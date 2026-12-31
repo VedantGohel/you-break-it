@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx2
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel
@@ -144,7 +145,7 @@ class CountingModel:
         self.budget.count_one(highest_cost)
         self.calls += 1
         try:
-            answer = self.model.ask(prompt, shape)
+            answer = self.send(prompt, shape)
         except ModelError as error:
             self.unavailable = isinstance(error, TemporaryModelError)
             # With no token count, such as after a timeout, assume the highest cost.
@@ -155,6 +156,13 @@ class CountingModel:
             raise
         self.budget.give_back(highest_cost - cost_of(answer.input_tokens, answer.output_tokens))
         return answer
+
+    def send(self, prompt: str, shape: type[BaseModel]) -> Answer:
+        try:
+            return self.model.ask(prompt, shape)
+        except httpx2.HTTPError as error:
+            # Google's library reports a lost connection with httpx2 errors.
+            raise TemporaryModelError(f"The AI call failed: {type(error).__name__}") from error
 
 
 def run_bug(bug: Bug, strategy: str, model: RepairModel, recorder: RunRecorder) -> Score:

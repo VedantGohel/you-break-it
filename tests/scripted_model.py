@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 
 from repair.answers import CodeEdit, CodeFix, Diagnosis, IncidentReport, ToolRequest
-from repair.model import Answer, ModelError
+from repair.model import Answer
 
 REPORT = IncidentReport(
     title="Report",
@@ -17,7 +17,7 @@ class ScriptedModel:
 
     name = "scripted"
 
-    def __init__(self, *answers: BaseModel | ModelError):
+    def __init__(self, *answers: BaseModel | Exception):
         self.answers = list(answers)
         self.prompts: list[str] = []
 
@@ -26,7 +26,7 @@ class ScriptedModel:
         if shape is IncidentReport:
             return Answer(REPORT, 100, 20)
         answer = self.answers.pop(0)
-        if isinstance(answer, ModelError):
+        if isinstance(answer, Exception):
             raise answer
         assert isinstance(answer, shape)
         return Answer(answer, 100, 20)

@@ -3,6 +3,7 @@ import json
 import shutil
 from contextlib import nullcontext
 
+import httpx2
 import pytest
 
 from app import results
@@ -266,9 +267,16 @@ def test_setup_changes_with_a_prompt_but_not_with_the_shops_colours(tmp_path, mo
     assert setup.setup_id("dev") != before
 
 
-def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path):
+@pytest.mark.parametrize(
+    "outage",
+    [
+        TemporaryModelError("The AI call failed: 503"),
+        httpx2.ConnectError("getaddrinfo failed"),
+        httpx2.ReadTimeout("timed out"),
+    ],
+)
+def test_outage_is_not_scored_as_a_failed_repair(recorder, tmp_path, outage):
     file = tmp_path / "scores.jsonl"
-    outage = TemporaryModelError("The AI call failed: 503")
     models = [ScriptedModel(outage), StandInModel(BUGS["dev-01"])]
     run_all(
         [BUGS["dev-01"]],
